@@ -1,0 +1,82 @@
+[
+  [
+    "Sampling and Signal Reconstruction",
+    "采样与信号重建"
+  ],
+  [
+    "Abstract",
+    "摘要"
+  ],
+  [
+    "A sampled signal may appear to oscillate more slowly than its source. We illustrate this effect by sampling a 3 Hz sinusoid at two different rates. The example separates the information lost during sampling from the visual impression created by connecting adjacent observations.",
+    "采样所得信号的振荡频率有时看起来比原信号低。为说明这一现象，我们以两种不同的采样率对一个 3 Hz 的正弦信号进行采样。通过这个例子，我们可以区分采样造成的信息损失与连接相邻观测点所产生的视觉效果。"
+  ],
+  [
+    "Figure 1. The gray curve shows the original signal. Colored markers indicate the samples, and straight lines connect successive observations.",
+    "图 1　灰色曲线表示原始信号，彩色圆点表示采样值，直线连接相邻的观测点。"
+  ],
+  [
+    "1  Sampling rate",
+    "1　采样率"
+  ],
+  [
+    "At 12 Hz, four observations are recorded during each cycle of the sinusoid. At 4 Hz, successive samples span three quarters of a cycle. The latter sequence is also consistent with a 1 Hz sinusoid of a different phase. This ambiguity is known as aliasing.",
+    "当采样率为 12 Hz 时，正弦信号的每个周期内可记录四个观测值。当采样率为 4 Hz 时，相邻采样点相隔四分之三个周期。后一组样本也可能来自一个相位不同、频率为 1 Hz 的正弦信号。这种无法区分不同频率的现象称为混叠。"
+  ],
+  [
+    "Adding points to the drawing after sampling does not recover the missing information. To distinguish the two frequencies, we need additional observations or prior knowledge about the frequency range of the source.",
+    "采样之后，在图中补画更多的点并不能恢复已经丢失的信息。要区分这两种频率，还需要额外的观测数据，或事先了解原信号的频率范围。"
+  ],
+  [
+    "2  A controlled comparison",
+    "2　对照分析"
+  ],
+  [
+    "We use a synthetic signal to keep its frequency, phase and amplitude fixed. Only the interval between successive observations changes. The two rows in Figure 1 therefore describe the same physical signal.",
+    "我们采用合成信号，使频率、相位和振幅保持不变，只改变相邻两次观测的时间间隔。因此，图 1 中的两排曲线描述的是同一个物理信号。"
+  ],
+  [
+    "Here, time is measured in seconds. The initial phase is chosen so that the first observation is not a zero crossing. Equation (1) defines the continuous signal before any observations are taken.",
+    "这里，时间以秒为单位。选取初相位时，使第一个观测点避开过零点。式 (1) 定义了采样前的连续信号。"
+  ],
+  [
+    "2.1  Reading the samples",
+    "2.1　解读采样值"
+  ],
+  [
+    "When the sampling rate is 12 Hz, the sample interval is 1/12 s. At a rate of 4 Hz, the interval becomes 1/4 s. These intervals should not be confused with the period of the original signal, which remains 1/3 s.",
+    "采样率为 12 Hz 时，采样间隔为 1/12 s。采样率降至 4 Hz 时，间隔变为 1/4 s。这些间隔与原信号的周期是不同的量，原信号的周期始终为 1/3 s。"
+  ],
+  [
+    "The apparent frequency depends on how the observations are interpreted. A smooth curve through the data is not sufficient evidence that the original waveform has been recovered.",
+    "表观频率取决于如何解释观测数据。即使能够画出一条穿过所有数据点的平滑曲线，也不足以证明原始波形已被恢复。"
+  ],
+  [
+    "3  Interpretation",
+    "3　结果解读"
+  ],
+  [
+    "Table 1 lists the sampling intervals and the number of observations per cycle. These values follow from the chosen rates and do not represent experimental estimates.",
+    "表 1 列出了采样间隔以及每个周期内的观测点数。这些数值由选定的采样率直接计算得出，并非实验估计值。"
+  ],
+  [
+    "Table 1. Sampling parameters for a 3 Hz signal.",
+    "表 1　3 Hz 信号的采样参数。"
+  ],
+  [
+    "For an ideal band-limited signal, a sampling rate greater than twice its highest frequency permits exact reconstruction from an infinite sequence of uniformly spaced, noise-free samples.",
+    "对于理想的带限信号，当采样率高于信号最高频率的两倍时，可以利用无限长、均匀采样且不含噪声的样本序列精确重建原信号。"
+  ],
+  [
+    "4  Limitations",
+    "4　局限性"
+  ],
+  [
+    "This illustration uses a single sinusoid and exact observation times. Noise, timing errors and finite recording duration may change the apparent shape of the measured signal.",
+    "本例只使用了一个正弦信号，并假设观测时刻完全准确。噪声、计时误差以及有限的记录时长都可能改变测得信号的表观波形。"
+  ],
+  [
+    "For these reasons, the drawing is a teaching example rather than a measurement of a particular instrument.",
+    "因此，这幅图仅用于教学，未反映任何特定仪器的实测结果。"
+  ]
+]
