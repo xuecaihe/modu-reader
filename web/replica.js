@@ -36,7 +36,6 @@ function addReplica(s){
  Object.assign(box.style,{top:y+'%',left:x+'%',width:(r-x)+'%',height:(t-y)+'%'});
  if(x>46)box.classList.add('east');
  if(y<8)box.classList.add('low');
- if(b.zh)box.title=b.zh;else if(b.can)box.title='待翻译 · 点击选段';
  })
  }
  redraw(s)
@@ -48,6 +47,7 @@ function viewChange(){
  $('view').setAttribute('aria-pressed',String(originalLayout))
 }
 function switchView(){
+ hidePreview();
  const at=anchor(leader);
  originalLayout=!originalLayout;viewChange();
  for(const s of slots)if(s.data){releaseReplica(s);render(s)}
@@ -63,3 +63,61 @@ async function exportPDF(){
  }finally{lock(false)}
 }
 
+const previewCard = document.getElementById('translation-preview');
+const previewPane = document.getElementById('right');
+let previewAnchor, previewTimer;
+
+function hidePreview(){
+ clearTimeout(previewTimer);
+ previewAnchor?.removeAttribute('aria-describedby');
+ previewAnchor = null;
+ previewCard.hidden = true;
+}
+function showPreview(anchor){
+ if(picking || !originalLayout || !anchor.isConnected || document.querySelector('dialog[open]'))return;
+ const [pageNumber,blockId] = anchor.dataset.idx.split('-').map(Number);
+ const block = slots[pageNumber-1]?.data?.blocks.find(b => b.id === blockId);
+ if(!block?.zh){hidePreview();return}
+ hidePreview();
+ previewAnchor = anchor;
+ previewCard.textContent = block.zh;
+ previewCard.scrollTop = 0;
+ previewCard.hidden = false;
+ anchor.setAttribute('aria-describedby',previewCard.id);
+ const box = anchor.getBoundingClientRect();
+ const {offsetWidth:width,offsetHeight:height} = previewCard;
+ const margin = 12;
+ const maxX = Math.max(margin,innerWidth-width-margin);
+ const maxY = Math.max(margin,innerHeight-height-margin);
+ const alongside = box.left >= width+margin*2;
+ const x = alongside ? box.left-width-margin : box.left;
+ const y = alongside ? box.top : box.bottom+height+margin*2 <= innerHeight ? box.bottom+margin : box.top-height-margin;
+ previewCard.style.left = Math.min(maxX,Math.max(margin,x))+'px';
+ previewCard.style.top = Math.min(maxY,Math.max(margin,y))+'px';
+}
+function previewTarget(target){
+ return target instanceof Element && !target.closest('.tools') ? target.closest('[data-idx]') : null;
+}
+function schedulePreview(anchor,delay){
+ if(!anchor || anchor===previewAnchor)return;
+ clearTimeout(previewTimer);
+ previewTimer=setTimeout(()=>showPreview(anchor),delay);
+}
+function leavePreview(){
+ clearTimeout(previewTimer);
+ previewTimer=setTimeout(hidePreview,220);
+}
+previewPane.addEventListener('pointerover', e=>{
+ if(e.pointerType==='mouse')schedulePreview(previewTarget(e.target),420);
+});
+previewPane.addEventListener('pointerout', e=>{
+ if(e.pointerType==='mouse' && previewTarget(e.target)!==previewTarget(e.relatedTarget))leavePreview();
+});
+previewPane.addEventListener('focusin',e=>schedulePreview(previewTarget(e.target),180));
+previewPane.addEventListener('focusout',leavePreview);
+previewCard.addEventListener('pointerenter',()=>clearTimeout(previewTimer));
+previewCard.addEventListener('pointerleave',leavePreview);
+document.addEventListener('pointerdown',e=>{if(!previewCard.contains(e.target))hidePreview()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePreview()});
+document.addEventListener('scroll', e=>{if(e.target!==previewCard)hidePreview()},true);
+window.addEventListener('resize',hidePreview);

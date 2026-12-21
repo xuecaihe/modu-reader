@@ -55,3 +55,29 @@ nav>div{min-width:0;overflow-x:auto;scrollbar-width:thin}
 @media(max-width:920px){.fixedLayout #right{padding:9px}}
 
 .fixedLayout #right{border-left:none}.fixedLayout .block.active .tools{max-width:min(285px,80vw)}
+#translation-preview {
+ position:fixed;
+ z-index:90;
+ width:min(520px,calc(100vw - 24px));
+ max-height:min(44dvh,calc(100dvh - 24px));
+ overflow:auto;
+ overscroll-behavior:contain;
+ padding:16px 20px;
+ border:1px solid var(--line);
+ border-radius:12px;
+ box-shadow:0 8px 28px #001b2333;
+ background:var(--paper);
+ color:var(--ink);
+ font-size:max(20px, calc(var(--fs) + 2px));
+ line-height:1.65;
+ white-space:pre-wrap;
+ overflow-wrap:anywhere;
+}
+.picking [data-idx] {cursor:crosshair}
+.picking .picked {
+ background:#0aa18426;
+ outline:2px solid #098572;
+ outline-offset:-2px;
+}
+#pick[aria-pressed="true"], #translatePicked {background:var(--hl);color:var(--green)}
+#translatePicked[hidden], #translation-preview[hidden] {display:none}

@@ -72,6 +72,7 @@ $('file').onchange=e=>{loadFile(e.target.files[0]);e.target.value=''};
 window.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};window.ondragleave=()=>document.body.classList.remove('drag');
 window.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');if(!dialogs.some(d=>d.open))loadFile(e.dataTransfer.files[0])};
 async function openBook(info){
+ stopPicking();
  book=info;$('name').textContent=book.name;$('name').title=book.name;$('total').textContent='/ '+book.count;document.title=book.name+' · 墨读';
  setZoom(100);await go(book.page);
 }
@@ -180,6 +181,7 @@ function render(s){
   article.append(block(b))
  }
  if(originalLayout)addReplica(s)
+ if(picking)showPicked()
 }
 function drop(s){releaseReplica(s);
  if(s.url)URL.revokeObjectURL(s.url);
@@ -244,11 +246,12 @@ function updateBlock(b,n){
  b.n=n;s.data.blocks[b.id]=b;const node=block(b);
  if(originalLayout){
  const old=$(node.id);
- if(old){node.style.cssText=old.style.cssText;node.classList.toggle('east',old.classList.contains('east'));node.classList.toggle('low',old.classList.contains('low'));node.title=b.zh||''}
+ if(old){node.style.cssText=old.style.cssText;node.classList.toggle('east',old.classList.contains('east'));node.classList.toggle('low',old.classList.contains('low'))}
  redraw(s,180)
  }
  preserve(()=>$(node.id)?.replaceWith(node));
  if(active===n+'-'+b.id)node.classList.add('active');
+ if(picking)showPicked();
  if(current===n)refresh()
 }
 
@@ -288,23 +291,26 @@ async function saveEdit(reset){
 bind('commit',()=>saveEdit(false));bind('reset',()=>saveEdit(true));
 function lock(on,allowRead=false){
  busy=on;stop=false;reading=allowRead;
- for(const id of ['open','settings','terms','more','export','num','all'])$(id).disabled=on;
- $('num').disabled=on&&!reading;refresh()
+ for(const id of ['open','settings','terms','more','export','num','all','pick'])$(id).disabled=on;
+ $('num').disabled=on&&!reading;showPicked();refresh()
 }
 async function translate(scope,single){
  if(busy){if(!single){stop=true;status('将在当前段落结束后暂停…')}else toast('请先暂停当前任务。');return}
  if(!ready()){configure();return}
- if(single)focusPage(single.n);if(!page)return;
- const full=scope==='all',force=!!single||(!full&&page.blocks.filter(b=>b.can).every(b=>b.zh));
+  const selection=scope==='picked'?[...picked.values()]:null;
+ if(selection&&!selection.length)return;
+ if(single)focusPage(single.n);if(!page&&!selection)return;
+ const full=scope==='all',force=!!single||(!full&&!selection&&page.blocks.filter(b=>b.can).every(b=>b.zh));
  let remote=cfg.active!=='offline',target=remote?cfg.profiles[cfg.active].base:'本机离线模型';
- if((full||force&&!single||remote)&&!confirm((full?'翻译全文（'+book.count+' 页）':single?'翻译所选段落':force?'重译本页':'翻译本页')+'？\n'+(remote?'将向 '+target+' 发送待译文字和匹配术语，可能产生费用。':'使用本机离线模型。')+'\n'+(force?'将更新机器译文，保留人工校订。':'已翻译的段落会跳过。')))return;
+ if((full||force&&!single||remote)&&!confirm((full?'翻译全文（'+book.count+' 页）':selection?'翻译所选 '+selection.length+' 段':single?'翻译所选段落':force?'重译本页':'翻译本页')+'？\n'+(remote?'将向 '+target+' 发送待译文字和匹配术语，可能产生费用。':'使用本机离线模型。')+'\n'+(force?'将更新机器译文，保留人工校订。':'已翻译的段落会跳过。')))return;
  lock(true,full);let count=0,skip=0,error='';
  try{
- const nums=full?[current,...Array.from({length:book.count},(_,i)=>i+1).filter(n=>n!==current)]:[current];
+ const nums=selection?[...new Set(selection.map(b=>b.n))].sort((a,b)=>a-b):full?[current,...Array.from({length:book.count},(_,i)=>i+1).filter(n=>n!==current)]:[current];
  for(const n of nums){
  if(stop)break;
  const a=slots[n-1].data||await api('page',ctx(n));
- const jobs=single?[single]:a.blocks.filter(b=>b.can&&!b.manual&&(force||!b.zh));
+  const jobs=single?[single]:a.blocks.filter(b=>b.can&&!b.manual&&(force||!b.zh)&&
+   (!selection||selection.some(item=>item.n===n&&item.id===b.id&&item.text===b.text)));
  if(!a.blocks.some(b=>b.can)&&a.scanned)skip++;
  for(const [idx,b] of jobs.entries()){
  if(stop)break;
@@ -314,8 +320,63 @@ async function translate(scope,single){
  }
  }
  }catch(e){error=e.message;toast(error)}
- finally{const paused=stop;lock(false);status(error||((paused?'已暂停':'已完成')+' · 本次翻译 '+count+' 段'+(skip?' · '+skip+' 页无可译文字':'')))}
+ finally{const paused=stop;lock(false);if(selection&&!paused&&!error)stopPicking();status(error||((paused?'已暂停':'已完成')+' · 本次翻译 '+count+' 段'+(skip?' · '+skip+' 页无可译文字':'')))}
 }
+const picked = new Map();
+let picking = false;
+let rangeStart = null;
+
+function showPicked(){
+ document.body.classList.toggle('picking',picking);
+ $('pick').setAttribute('aria-pressed',String(picking));
+ $('pick').textContent=picking?'退出选段':'选段';
+ $('translatePicked').hidden=!picking;
+ $('translatePicked').disabled=busy||!picked.size;
+ $('translatePicked').textContent='翻译所选'+(picked.size?'（'+picked.size+'）':'');
+ document.querySelectorAll('[data-idx]').forEach(node=>{
+  node.classList.toggle('picked',picked.has(node.dataset.idx))
+ });
+}
+function stopPicking(){
+ picking=false;rangeStart=null;picked.clear();showPicked()
+}
+function pickParagraph(event,node){
+ if(busy)return;
+ const [n,id]=node.dataset.idx.split('-').map(Number);
+ const blocks=slots[n-1]?.data?.blocks;
+ const b=blocks?.find(item=>item.id===id);
+ if(!b?.can||b.manual)return;
+ if(event.shiftKey && rangeStart?.n===n){
+  const low=Math.min(id,rangeStart.id),high=Math.max(id,rangeStart.id);
+  for(const item of blocks)if(item.id>=low&&item.id<=high&&item.can&&!item.manual){
+   picked.set(n+'-'+item.id,{n,id:item.id,text:item.text})
+  }
+ } else if(picked.has(node.dataset.idx))picked.delete(node.dataset.idx);
+ else picked.set(node.dataset.idx,{n,id,text:b.text});
+ rangeStart={n,id};
+ showPicked();
+}
+for(const pane of [$('left'),$('right')]){
+ const handle=event=>{
+  if(!picking||event.target.closest('.tools'))return;
+  const node=event.target.closest('[data-idx]');
+  if(!node)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(event.type!=='dblclick')pickParagraph(event,node)
+ };
+ pane.addEventListener('click',handle,true);
+ pane.addEventListener('dblclick',handle,true);
+ pane.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')handle(e)},true);
+}
+bind('pick',()=>{
+ if(busy)return;
+ if(picking){stopPicking();return}
+ picking=true;
+ document.querySelectorAll('.active[data-idx]').forEach(n=>n.classList.remove('active'));
+ showPicked();status('逐段点击多选，同一页按住 Shift 连选。')
+});
+bind('translatePicked',()=>translate('picked'));
+
 bind('all',()=>translate('all'));bind('translate',()=>translate('page'));
 bind('folder',()=>api('folder'));bind('export',()=>show('output'));
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
