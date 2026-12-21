@@ -10,7 +10,7 @@ function toast(t){
 function status(t){$('status').textContent=t;$('status').title=t}
 async function api(action,body={}){
  const opt={method:'POST',headers:{'X-Reader':'1','Content-Type':'application/json'},body:JSON.stringify(body)};
- if(body instanceof File){opt.body=body;opt.headers['X-Name']=encodeURIComponent(body.name);opt.headers['Content-Type']='application/pdf'}
+ if(body instanceof File){opt.body=body;opt.headers['X-Name']=encodeURIComponent(body.name);opt.headers['Content-Type']='application/octet-stream'}
  const r=await fetch(action,opt).catch(()=>{throw Error('本地阅读器已断开，请重新双击启动。')});
  if(r.ok&&['image','facsimile'].includes(action))return r.blob();
  const v=await r.json();if(!r.ok)throw Error(v.error||'操作失败');return v;
@@ -61,8 +61,8 @@ bind('demo',async()=>{$('options').close();await openBook(await api('demo'))});
 bind('open',()=>$('file').click());
 async function loadFile(file){
  if(!file||busy||importing)return;
- if(file.size>200*1024**2)return toast('请打开 200 MB 以内的 PDF。');
- importing=true;status('正在本机解析 PDF…');
+ if(file.size>200*1024**2)return toast('请打开 200 MB 以内的 PDF 或 Word 文档。');
+ importing=true;status(/\.(docx|doc)$/i.test(file.name)?'正在用本机 Word 转换页面…':'正在本机解析 PDF…');
  const panels=document.querySelectorAll('header,nav,main,footer');
  panels.forEach(p=>p.inert=true);
  try{await openBook(await api('open',file))}catch(e){status(e.message);toast(e.message)}
@@ -90,7 +90,7 @@ function refresh(){if(!page)return;
  $('translate').textContent=busy?'暂停':n&&n===blocks.length?'重译本页':'翻译本页';
  $('translate').disabled=!busy&&!blocks.length;
  $('columns').textContent=(page.ocr?'OCR · ':'')+(page.columns===2?'双栏':'单栏');
- if(!busy)status(book.demo?'内置示例 · 拖入 PDF 开始阅读':page.ocr?'英文 OCR · 请核对识别结果':page.scanned?'图片页 · 可在更多选项中识别文字':n===blocks.length?'本页已完成 · 点击段落对照':'点击“翻译本页”或选段翻译');
+ if(!busy)status(book.demo?'内置示例 · 拖入 PDF 或 Word 开始阅读':page.ocr?'英文 OCR · 请核对识别结果':page.scanned?'图片页 · 可在更多选项中识别文字':n===blocks.length?'本页已完成 · 点击段落对照':'点击“翻译本页”或选段翻译');
 }
 
 const L=$('left'),R=$('right'),bar=$('split'), narrow=matchMedia('(max-width:710px)');
@@ -339,11 +339,12 @@ async function output(html){
  }
  if(stop)return;
  const ext=html?'html':'md';
- const res=await fetch(ext,{method:'POST',headers:{'X-Reader':'1','X-Name':encodeURIComponent(book.name.replace(/\.pdf$/i,'')+(full?'':'-第'+start+'页'))},body:new Blob(chunks)});
+ const res=await fetch(ext,{method:'POST',headers:{'X-Reader':'1','X-Name':encodeURIComponent(book.name.replace(/\.(pdf|docx|doc)$/i,'')+(full?'':'-第'+start+'页'))},body:new Blob(chunks)});
  const result=await res.json();if(!res.ok)throw Error(result.error);
  toast('已保存至 '+result.path)
  }finally{lock(false)}
 }
 bind('view',switchView);bind('pdf',exportPDF);viewChange();bind('html',()=>output(true));bind('md',()=>output(false));
 (async()=>{await settings();await openBook(await api('info'));if(cfg.notice)toast(cfg.notice);setInterval(()=>api('ping').catch(()=>status('阅读器已断开，请重新启动')),30000)})().catch(e=>toast(e.message));
+
 

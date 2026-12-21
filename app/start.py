@@ -8,6 +8,7 @@ from translator import Translator, ROOT, check_translation
 from layout import pdf, analyze, render, clean
 from ocr import recognize
 import typeset
+from word_import import to_pdf
 
 sample=(ROOT/'demo/sample.pdf').read_bytes()
 demo={clean(a):b for a,b in json.loads((ROOT/'demo/sample.json').read_bytes())}
@@ -27,8 +28,14 @@ class Book:
         self.open(sample,'示例 · 采样与信号重建.pdf')
 
     def open(self,data,name):
+        suffix=Path(name).suffix.lower()
+        original_data=data
+        if suffix in ('.docx','.doc'):
+            data=to_pdf(data,suffix,ROOT/'temp')
+        elif suffix!='.pdf':
+            raise ReaderError('请选择 PDF 或 Word 文档（.docx、.doc）。')
         if b'%PDF-' not in data[:1024]:
-            raise ReaderError('请选择有效的 PDF 文件。')
+            raise ReaderError('文件未能生成有效的 PDF 页面。')
         try:
             d=pdf.open(stream=data,filetype='pdf')
             if d.needs_pass or not len(d):
@@ -38,8 +45,8 @@ class Book:
         except Exception: raise ReaderError('文件损坏或无法打开，请更换 PDF。')
         if self.pdf: self.pdf.close()
         self.pdf=d
-        self.doc=hashlib.sha256(data).hexdigest()
-        self.demo=data==sample
+        self.doc=hashlib.sha256(original_data).hexdigest()
+        self.demo=original_data==sample
         self.name=name[:200]
         self.pages={}
         self.db.execute('CREATE TABLE IF NOT EXISTS modes(doc TEXT,n INTEGER,mode TEXT,PRIMARY KEY(doc,n))')
@@ -49,7 +56,7 @@ class Book:
 
     def info(self):
         row=self.db.execute('SELECT n FROM pos WHERE doc=?',(self.doc,)).fetchone()
-        return dict(doc=self.doc,name=self.name,count=self.count,demo=self.demo,page=row[0] if row else 1)
+        return dict(doc=self.doc,name=self.name,count=self.count,demo=self.demo,page=min(self.count,max(1,row[0])) if row else 1)
 
     def page(self,q):
         if q['doc']!=self.doc: raise ReaderError('文档已更换，请刷新。')
@@ -199,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             op=self.path.split('/')[-1]
             n=int(self.headers.get('Content-Length','0'))
-            if n<0 or n>(200*1024**2 if op=='open' else (768*1024**2 if op in ('html','md') else 1024**2)): raise ReaderError('文件过大，PDF 最大 200 MB。')
+            if n<0 or n>(200*1024**2 if op=='open' else (768*1024**2 if op in ('html','md') else 1024**2)): raise ReaderError('文件过大，导入上限为 200 MB。')
             data=self.rfile.read(n)
             if op=='open': result=worker(book.open,data,unquote(self.headers.get('X-Name','paper.pdf')))
             elif op in ('html','md'):
@@ -243,3 +250,4 @@ if __name__=='__main__':
         server.server_close()
         engine.engine.stop()
         pool.shutdown()
+
