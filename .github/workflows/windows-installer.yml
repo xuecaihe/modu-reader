@@ -1,0 +1,50 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Prepare D drive paths
+        run: |
+          if ([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE) -ne 'D:\') {
+            throw 'The runner must provide a D drive workspace.'
+          }
+          $tempDir = Join-Path $env:GITHUB_WORKSPACE 'temp\ci'
+          New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+          foreach ($name in 'TEMP', 'TMP', 'TMPDIR') {
+            "$name=$tempDir" >> $env:GITHUB_ENV
+          }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: source
+
+      - name: Build the desktop app and installer
+        working-directory: source
+        run: |
+          $pythonCache = New-Item -ItemType Directory -Path '.runtime-cache' -Force
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.13.14/python-3.13.14-embed-amd64.zip' -OutFile (Join-Path $pythonCache.FullName 'python.zip') -TimeoutSec 90
+          $bootstrapper = Join-Path $env:TEMP 'MicrosoftEdgeWebView2Setup.exe'
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper -TimeoutSec 90
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & ./desktop/build.ps1
+          & ./installer/build.ps1 -Compiler $compiler -Bootstrapper $bootstrapper -OutputDir (Join-Path $env:GITHUB_WORKSPACE 'artifacts')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modu-windows-installer-x64
+          path: artifacts/Modu-Setup-*
+          if-no-files-found: error
