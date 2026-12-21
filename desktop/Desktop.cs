@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -23,6 +24,7 @@ internal sealed class Desktop : Form
     [STAThread]
     private static int Main(string[] args)
     {
+        SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         string root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".."));
@@ -46,6 +48,15 @@ internal sealed class Desktop : Form
             return 1;
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    [DllImport("user32.dll")]
+    private static extern bool AreDpiAwarenessContextsEqual(IntPtr first, IntPtr second);
 
     private int ExitCode { get; set; }
 
@@ -175,7 +186,7 @@ internal sealed class Desktop : Form
                 if (ready == "true")
                 {
                     File.WriteAllText(Path.Combine(scratch, "desktop-smoke.txt"),
-                        "PASS: WebView2 loaded the local reader and rendered the demo.");
+                        "PASS: WebView2 loaded the local reader and rendered the demo. PerMonitorV2=" + AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(Handle), new IntPtr(-4)) + "; devicePixelRatio=" + await core.ExecuteScriptAsync("window.devicePixelRatio"));
                     Close();
                     return;
                 }

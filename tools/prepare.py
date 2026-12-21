@@ -107,10 +107,17 @@ def unpack(name):
 
 def main():
     parser = argparse.ArgumentParser(description="Prepare the Windows x64 runtime for Modu.")
-    parser.add_argument("mode", choices=("api", "offline"), nargs="?", default="api")
+    parser.add_argument("mode", choices=("api", "offline", "pdf"), nargs="?", default="api")
     mode = parser.parse_args().mode
     if os.name != "nt" or ROOT.drive.upper() != "D:":
         parser.exit(1, "Extract the project to drive D: on Windows before running setup.\n")
+    scratch = ROOT / "temp"
+    scratch.mkdir(exist_ok=True)
+    for key in ("TEMP", "TMP", "TMPDIR"):
+        os.environ[key] = str(scratch)
+    if mode == "pdf":
+        unpack("mupdf.whl")
+        return
     for asset in ("python.zip", "mupdf.whl"):
         unpack(asset)
     if mode == "offline":

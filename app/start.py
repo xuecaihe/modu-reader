@@ -138,7 +138,7 @@ class Book:
                 raise ReaderError('本页文字过多，请缩小操作范围或另存文档。')
             return {"words":[{"box":pct(display_box(page,w[:4]),page.rect.width,page.rect.height),
                               "text":w[4],"line":f"{w[5]}:{w[6]}"} for w in raw]}
-        if op=='image': return render(self.pdf[int(q['page'])-1],1900,jpeg=True)
+        if op=='image': return render(self.pdf[int(q['page'])-1],2800)
         if op in ('facsimile','pdf'):
             scale=max(.75,min(1.65,float(q.get('scale',1))))
             if op=='facsimile':
@@ -256,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(data)!=n: raise ReaderError('导出未完成。')
                 result=export_file(data,unquote(self.headers.get('X-Name','paper')),op)
             else: result=dispatch(op,json.loads(data or b'{}'))
-            self.reply(result,'image/jpeg' if op in ('image','facsimile') else 'application/json')
+            self.reply(result,'image/png' if op in ('image','facsimile') else 'application/json')
         except ReaderError as e:self.reply({'error':str(e)},code=400)
         except (ConnectionError,BrokenPipeError): pass
         except Exception as e:

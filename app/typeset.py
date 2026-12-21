@@ -31,7 +31,7 @@ def build(doc,source,info,dual=False,scale=1):
     w,h=source.rect.width,source.rect.height
     dx=w+10 if dual else 0
     target=doc.new_page(width=w+dx,height=h)
-    image=render(source,1950,jpeg=True)
+    image=render(source,2800)
     xref=target.insert_image(pdf.Rect(dx,0,dx+w,h),stream=image,keep_proportion=False)
     if dual:
         target.insert_image(pdf.Rect(0,0,w,h),xref=xref,keep_proportion=False)
@@ -52,4 +52,4 @@ def build(doc,source,info,dual=False,scale=1):
 
 def preview(source,info,scale):
     with pdf.open() as out:
-        return render(build(out,source,info,scale=scale),1850,jpeg=True)
+        return render(build(out,source,info,scale=scale),2800)

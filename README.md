@@ -6,6 +6,11 @@
 
 ## 安装与启动
 
+### Windows 安装包
+
+从 [GitHub Releases](https://github.com/xuecaihe/modu-reader/releases/latest) 下载 Windows x64 安装包，双击即可开始安装。安装器默认写入 D:\墨读，在 D 盘解包，首次安装联网准备 PDF 组件。缺少 WebView2 时会打开微软官方安装程序。Windows 可能提示发布者未知，因为墨读安装包未做代码签名。可以在 Releases 下载 SHA-256 文件核对。
+### 从源码安装
+
 1. 把项目解压或克隆到 D 盘，例如 D:\modu-reader。需要 Windows x64、Microsoft Edge WebView2 Runtime 和可用于首次准备的 Python 3.11 或更高版本。
 2. 在项目根目录打开 PowerShell。运行下列命令准备 API 版依赖。首次准备需要联网。
 3. 双击 **双击启动.cmd**。墨读会打开自己的桌面窗口，首页自带两页示例。

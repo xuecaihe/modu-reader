@@ -33,7 +33,8 @@ try {
 }
 finally { $archive.Dispose() }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$argsCsc = @('/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$bin\Modu.exe","/win32icon:$root\web\modu.ico",'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',"/reference:$bin\Microsoft.Web.WebView2.Core.dll","/reference:$bin\Microsoft.Web.WebView2.WinForms.dll",(Join-Path $PSScriptRoot 'Desktop.cs'))
+$argsCsc = @('/nologo','/target:winexe','/platform:x64','/codepage:65001',"/out:$bin\Modu.exe","/win32icon:$root\web\modu.ico","/win32manifest:$PSScriptRoot\Modu.manifest",'/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',"/reference:$bin\Microsoft.Web.WebView2.Core.dll","/reference:$bin\Microsoft.Web.WebView2.WinForms.dll",(Join-Path $PSScriptRoot 'Desktop.cs'))
 & $csc @argsCsc
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed.' }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "Modu.exe.config") -Destination $bin
 Write-Output (Join-Path $bin 'Modu.exe')
