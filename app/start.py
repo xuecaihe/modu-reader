@@ -9,6 +9,8 @@ from layout import pdf, analyze, render, clean
 from ocr import recognize
 import typeset
 from word_import import to_pdf
+from word_export import make_docx
+from pdf_word import Writer as PDFWordWriter
 
 sample=(ROOT/'demo/sample.pdf').read_bytes()
 demo={clean(a):b for a,b in json.loads((ROOT/'demo/sample.json').read_bytes())}
@@ -45,6 +47,7 @@ class Book:
         except Exception: raise ReaderError('文件损坏或无法打开，请更换 PDF。')
         if self.pdf: self.pdf.close()
         self.pdf=d
+        self.original=(original_data,suffix)
         self.doc=hashlib.sha256(original_data).hexdigest()
         self.demo=original_data==sample
         self.name=name[:200]
@@ -101,6 +104,24 @@ class Book:
                 blocks.append(b)
         return dict(a,blocks=blocks)
 
+    def export_word(self, q):
+        translations = []
+        pages = []
+        for n in range(1, self.count + 1):
+            page = self.page(dict(q, page=n))
+            pages.append(page)
+            translations.extend((n, block["text"], block["zh"])
+                                for block in page["blocks"] if block.get("zh") and block["text"])
+        original, suffix = self.original
+        if not translations:
+            raise ReaderError("请先翻译或校订至少一个段落，再导出 Word。")
+        if suffix == ".pdf":
+            data, unplaced = PDFWordWriter().write(self.pdf, pages), 0
+        else:
+            data, unplaced = make_docx(original, suffix, translations, ROOT / "temp")
+        result = export_file(data, Path(self.name).stem + "-可编辑", "docx")
+        return dict(result, placed=len(translations) - unplaced, appendix=unplaced, rebuilt=suffix==".pdf")
+
     def action(self,op,q):
         if op=='info': return self.info()
         if op=='demo': return self.open(sample,'示例 · 采样与信号重建.pdf')
@@ -117,6 +138,7 @@ class Book:
                     info=self.page(dict(q,page=n))
                     typeset.build(out,self.pdf[n-1],info,True,scale)
                 return export_file(out.tobytes(garbage=4,deflate=True),Path(self.name).stem+'-原版式','pdf')
+        if op=='docx': return self.export_word(q)
         if op=='clear':
             self.db.execute('DELETE FROM tr WHERE doc=?',(self.doc,))
             return {}
@@ -176,7 +198,7 @@ def dispatch(op,q):
             r=engine.translate(p,b['text'],g,b['kind'])
             worker(book.put,q['doc'],b['machine'],r)
             return dict(b,**r)
-    if op in ('info','demo','image','facsimile','pdf','page','edit','clear'): return worker(book.action,op,q)
+    if op in ('info','demo','image','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
     raise ReaderError('不支持的操作。')
 
 class Handler(BaseHTTPRequestHandler):
@@ -250,4 +272,3 @@ if __name__=='__main__':
         server.server_close()
         engine.engine.stop()
         pool.shutdown()
-

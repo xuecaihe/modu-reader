@@ -2,8 +2,11 @@
 from pathlib import Path
 import tempfile, unittest, sys, json
 from unittest.mock import patch
+from io import BytesIO
+from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'app'))
-import start, providers, translator
+import start, providers, translator, word_export
 
 class Check(unittest.TestCase):
     def setUp(self):
@@ -59,5 +62,34 @@ class Check(unittest.TestCase):
         self.assertTrue(translator.check_translation('13% [1]','12%'))
         self.assertEqual(translator.check_translation('p = 0.12','p = 0.12'),[])
         self.assertEqual(translator.fixed_heading('2.1 Related Work'),'2.1 相关工作')
+
+    def test_editable_word_package(self):
+        ns = word_export.WORD_NAMESPACES[0]
+        original = f"""<w:document xmlns:w="{ns}"><w:body>
+          <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+          <w:r><w:t>Trial </w:t></w:r><w:r><w:t>results</w:t></w:r></w:p>
+          <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Original cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+          <w:p><w:hyperlink><w:r><w:t>Protected link</w:t></w:r></w:hyperlink></w:p>
+          <w:sectPr><w:pgSz w:w="11906"/></w:sectPr></w:body></w:document>"""
+        archive = BytesIO()
+        with ZipFile(archive, "w") as z:
+            z.writestr(word_export.PART, original)
+            z.writestr("word/styles.xml", "<styles/>")
+        result, missed = word_export.make_docx(
+            archive.getvalue(), ".docx", [(1,"Trial results","试验结果"), (1,"Protected link","链接说明")],
+            Path(self.temp.name),
+        )
+        self.assertEqual(missed, 1)
+        with ZipFile(BytesIO(result)) as z:
+            self.assertEqual(z.read("word/styles.xml"), b"<styles/>")
+            root = ET.fromstring(z.read(word_export.PART))
+        w = f"{{{ns}}}"
+        body = root.find(w+"body")
+        self.assertEqual("".join(body[0].itertext()).strip().replace("\n", "").replace(" ", ""), "试验结果")
+        self.assertEqual(body[0].find(".//"+w+"pStyle").get(w+"val"), "Heading1")
+        self.assertEqual(body[1].find(".//"+w+"tc").find(".//"+w+"t").text, "Original cell")
+        self.assertEqual(body[2].find(".//"+w+"hyperlink").find(".//"+w+"t").text, "Protected link")
+        self.assertIn("链接说明", "".join(body[-2].itertext()))
+        self.assertEqual(body[-1].tag, w+"sectPr")
 
 if __name__=='__main__': unittest.main()

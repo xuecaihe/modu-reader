@@ -24,6 +24,10 @@ def to_pdf(data: bytes, suffix: str, temp_root: Path) -> bytes:
     elif not data.startswith(bytes.fromhex("d0cf11e0a1b11ae1")):
         raise ReaderError("请打开有效的 .doc 文档，或在 Word 中将其另存为 .docx。")
 
+    return convert_word(data, suffix, temp_root, ".pdf")
+
+
+def convert_word(data: bytes, suffix: str, temp_root: Path, output_suffix: str) -> bytes:
     temp_root = temp_root.resolve()
     if temp_root.drive.upper() != "D:":
         raise ReaderError("Word 转换临时目录必须位于 D 盘。")
@@ -33,13 +37,13 @@ def to_pdf(data: bytes, suffix: str, temp_root: Path) -> bytes:
     with TemporaryDirectory(prefix="word-", dir=temp_root, ignore_cleanup_errors=True) as folder:
         scratch = Path(folder)
         original = scratch / ("source" + suffix)
-        converted = scratch / "pages.pdf"
+        converted = scratch / ("converted" + output_suffix)
         original.write_bytes(data)
         env = dict(os.environ, TEMP=folder, TMP=folder, TMPDIR=folder)
         try:
             result = subprocess.run(
                 [str(powershell), "-NoProfile", "-NonInteractive", "-File", str(script),
-                 "-Source", str(original), "-OutputPdf", str(converted)],
+                 "-Source", str(original), "-OutputFile", str(converted)],
                 cwd=scratch, env=env, capture_output=True, timeout=120,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -48,9 +52,9 @@ def to_pdf(data: bytes, suffix: str, temp_root: Path) -> bytes:
         except OSError:
             raise ReaderError("无法启动 Word 转换组件。请先在 Word 中另存为 PDF，再导入。") from None
         if result.returncode == 3:
-            raise ReaderError("Word 导入需要本机安装 Microsoft Word 桌面版。也可以先将文档另存为 PDF。")
+            raise ReaderError("此格式转换需要本机安装 Microsoft Word 桌面版。")
         if result.returncode or not converted.is_file():
             raise ReaderError("Word 无法转换此文档，请检查权限、密码或文件是否损坏。也可以先另存为 PDF。")
         if converted.stat().st_size > 200 * 1024**2:
-            raise ReaderError("转换后的 PDF 超过 200 MB，请把 Word 文档分段后再导入。")
+            raise ReaderError("转换结果超过 200 MB，请将文档拆分后重试。")
         return converted.read_bytes()

@@ -344,7 +344,19 @@ async function output(html){
  toast('已保存至 '+result.path)
  }finally{lock(false)}
 }
+async function exportWord(){
+ const request=ctx(current);
+ $('output').close();
+ lock(true);
+ $('translate').disabled=true;
+ status('正在生成可编辑 Word…');
+ try{
+  const result=await api('docx',request);
+  const summary=result.rebuilt?'已写入 '+result.placed+' 段译文':'原位置 '+result.placed+' 段，文末附录 '+result.appendix+' 段';
+  toast('已保存至 '+result.path+'。'+summary);
+  return summary
+ }finally{lock(false)}
+}
+bind('docx',async()=>status('Word 已导出。'+await exportWord()));
 bind('view',switchView);bind('pdf',exportPDF);viewChange();bind('html',()=>output(true));bind('md',()=>output(false));
 (async()=>{await settings();await openBook(await api('info'));if(cfg.notice)toast(cfg.notice);setInterval(()=>api('ping').catch(()=>status('阅读器已断开，请重新启动')),30000)})().catch(e=>toast(e.message));
-
-

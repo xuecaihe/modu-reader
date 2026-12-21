@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$Source,
-    [Parameter(Mandatory=$true)][string]$OutputPdf
+    [Parameter(Mandatory=$true)][string]$OutputFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +24,11 @@ try {
     $stage = "open"
     $document = $documents.Open($Source, $false, $true, $false)
     $stage = "export"
-    $document.ExportAsFixedFormat($OutputPdf, 17)
+    if ([IO.Path]::GetExtension($OutputFile) -eq '.docx') {
+        $document.SaveAs2($OutputFile, 12)
+    } else {
+        $document.ExportAsFixedFormat($OutputFile, 17)
+    }
 } catch {
     [Console]::Error.WriteLine("$stage $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.GetType().Name) $($_.Exception.HResult) $($_.Exception.Message)")
     exit 2
@@ -45,5 +49,3 @@ try {
     try { $word.Quit(0) } catch {}
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($word)
 }
-
-
