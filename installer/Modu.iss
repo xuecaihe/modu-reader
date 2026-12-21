@@ -1,4 +1,4 @@
-#define AppVersion "0.4.1"
+#define AppVersion "0.4.2"
 #ifndef Stage
   #error Supply /DStage
 #endif
