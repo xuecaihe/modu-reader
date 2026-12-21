@@ -1,4 +1,5 @@
-# Decode one PNG from standard input in memory. Requires Windows English OCR.
+param([string]$LanguageTag = 'en-US', [switch]$ListLanguages)
+# Decode one PNG in memory using an installed Windows OCR language.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -17,7 +18,14 @@ function Wait-ReaderOperation([object]$Operation, [Type]$ResultType) {
     $task = $script:taskAdapter.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
     return $task.GetAwaiter().GetResult()
 }
-$language = [Windows.Globalization.Language]::new("en-US")
+if ($ListLanguages) {
+    $languages = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object {
+        [PSCustomObject]@{ tag = $_.LanguageTag; name = $_.DisplayName }
+    })
+    ConvertTo-Json -InputObject $languages -Compress
+    exit
+}
+$language = [Windows.Globalization.Language]::new($LanguageTag)
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($language)
 if (-not $engine) { exit 3 }
 $sourceStream = [Console]::OpenStandardInput()

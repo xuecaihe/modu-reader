@@ -43,6 +43,65 @@ def fixed_heading(text):
     return ""
 
 
+# Keep the original spelling and spacing of formulas, measurements and citations.
+BRACED = r"\{(?:[^{}\n]|\{(?:[^{}\n]|\{[^{}\n]*\})*\}){0,500}\}"
+VALUE = r"[+−-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+−-]?\d+|[⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?"
+UNIT = r"(?:[%‰°]|°[CF]|[kMGT]?Hz|dB|[µμnmck]?s|[µμnmck]?m|kg|mg|ms|MB|GB|GPUh)"
+PROTECTED = re.compile(
+    r"\\begin\{([A-Za-z*]+)\}[\s\S]*?\\end\{\1\}"
+    r"|\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]"
+    r"|(?<!\\)\$(?![\s$])[^$\n]+(?<!\\)\$"
+    r"|\\(?:frac|dfrac|tfrac|sqrt|text|mathrm|mathbf|operatorname|mathbb|sum|prod|int)"
+    rf"(?:{BRACED}){{1,3}}"
+    r"|https?://[^\s<>]+(?<![.,;:!?])"
+    r"|\[\d+(?:\s*[,;–-]\s*\d+)*\]"
+    r"|(?<!\w)[A-Za-z][A-Za-z0-9._/-]*\d(?:[A-Za-z0-9_-]|[./](?=[A-Za-z0-9]))*"
+    r"|(?<!\w)[A-Za-zα-ωΑ-Ω][\w₀-₉²³]*\s*(?:[≤≥≠≈<>]=?|=)\s*"
+    rf"(?:{VALUE}|[A-Za-zα-ωΑ-Ω][\w₀-₉²³]*)(?:\s*[+*/×−-]\s*(?:{VALUE}|[A-Za-zα-ωΑ-Ω][\w₀-₉²³]*))*"
+    r"|(?<!\w)[A-Za-zα-ωΑ-Ω][A-Za-z0-9]*(?:[_^]\{[^{}\n]{1,60}\}|[_^][A-Za-z0-9]+|[₀-₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+)+"
+    rf"|(?<!\w){VALUE}(?:[ \t]*(?:±|×|–|−)[ \t]*{VALUE})?"
+    rf"(?:[ \t]*(?:{UNIT})(?![A-Za-z]))?"
+)
+MARKER = re.compile(r"\[MODU_([0-9]+)\]")
+
+
+def protect(text):
+    values = []
+
+    def replace(match):
+        values.append(match.group())
+        return f"[MODU_{len(values)-1}]"
+
+    return PROTECTED.sub(replace,text),values
+
+
+def restore(text, values, masked):
+    tokens = MARKER.findall(text)
+    if collections.Counter(tokens) != collections.Counter(MARKER.findall(masked)):
+        raise ReaderError("模型改动了公式或数字标记，已保留原文。请重试或切换模型。")
+    return MARKER.sub(lambda match: values[int(match[1])],text)
+
+
+def marker_safe_cut(text, limit):
+    chunks = []
+    while text:
+        if len(text)<=limit:
+            return chunks+[text]
+        part = cut_text(text,limit)[0]
+        end = len(part)
+        for marker in MARKER.finditer(text):
+            if marker.start()<end<marker.end():
+                end = marker.start() or marker.end()
+                break
+            if marker.start()>=end:
+                break
+        if end<=0:
+            end=limit
+        chunks.append(text[:end].strip())
+        text=text[end:].strip()
+    return chunks
+
+
 def cut_text(text,limit):
     text=text.strip()
     pieces=[]
@@ -58,14 +117,18 @@ def cut_text(text,limit):
 
 
 def payload(profile,text,terms,kind):
+    if MARKER.search(text):
+        protection = "保留所有形如 [MODU_0] 的占位符。每个必须原样出现一次，不翻译、不改写、不拆开。\\n"
+    else:
+        protection = ""
     typ={"title":"论文题目","section":"章节标题","body":"正文段落","caption":"图表题注"}.get(kind,"学术文本")
     glossary="\n".join(f"{a} → {b}" for a,b in terms)
     if profile["provider"]=="offline":
         guidance="参考下面的翻译：\n"+"".join(f"{a} 翻译成 {b}\n" for a,b in terms) if terms else ""
-        prompt=guidance+"将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n"+text
+        prompt=protection+guidance+"将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：\n\n"+text
         return {"model":LOCAL_MODEL, "messages":[{"role":"user","content":prompt}],"temperature":.55,
                 "top_p":.6,"top_k":20,"repeat_penalty":1.05,"seed":29,"max_tokens":min(2300,max(192,int(len(text)*1.45)+80)),"stream":False}
-    prompt = ("本段术语表\n"+glossary+"\n\n" if glossary else "")+f"待译内容（{typ}）\n<source>\n{text}\n</source>"
+    prompt = protection+("本段术语表\n"+glossary+"\n\n" if glossary else "")+f"待译内容（{typ}）\n<source>\n{text}\n</source>"
     params={"model":profile["model"],"messages":[{"role":"system","content":SYSTEM},
           {"role":"user","content":prompt}],"stream":False}
     if profile["provider"]=="deepseek":
@@ -267,13 +330,21 @@ class Translator:
         if fixed:
             return {"zh":fixed,"usage":[0,0],"notes":[],"via":"标准标题"}
         offline=profile["provider"]=="offline"
-        chunks=cut_text(text,1350 if offline else 3600)
+        masked,values=protect(text)
+        prose=MARKER.sub("",masked)
+        if values and not any(char.isalpha() for char in prose):
+            return {"zh":text,"usage":[0,0],"notes":[],"via":"原样保留"}
+        chunks=marker_safe_cut(masked,1350 if offline else 3600) if values else cut_text(text,1350 if offline else 3600)
         results=[]
         used=[0,0]
         for piece in chunks:
             if cancelled():
                 raise ReaderError("本次翻译已停止。")
-            subset=matching_terms(piece,glossary)
+            if values and not any(char.isalpha() for char in MARKER.sub("",piece)):
+                results.append(restore(piece,values,piece))
+                continue
+            source=restore(piece,values,piece) if values else piece
+            subset=matching_terms(source,glossary)
             if offline:
                 size=0
                 for i,(src,tgt) in enumerate(subset):
@@ -289,7 +360,7 @@ class Translator:
                 raise ReaderError("模型输出重复或异常，未保存此段。请重试或切换模型。")
             if zh.casefold()==piece.casefold() and len(piece)>100 and not re.search(r"[\u3400-\u9fff]",zh):
                 raise ReaderError("模型原样返回了英文，请重试或更换模型。")
-            results.append(zh)
+            results.append(restore(zh,values,piece) if values else zh)
             used=[a+b for a,b in zip(used,counts)]
         result="".join(results)
         return {"zh":result,"usage":used,"notes":check_translation(text,result,terms),"via":profile["model"]}

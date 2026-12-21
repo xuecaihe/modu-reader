@@ -279,6 +279,123 @@ def art_regions(page, w, h, entries, base):
             for (x,y,r,b),kind in result if b-y < .82*h]
 
 
+def table_regions(page, width, height, entries, base):
+    """Use rules and repeated column gaps before neighboring text can be joined."""
+    if page.rotation:
+        return []
+    horizontal, vertical = collections.defaultdict(list), []
+    for path in page.get_cdrawings():
+        segments = []
+        for item in path['items']:
+            if item[0] == 'l':
+                segments.append((*item[1], *item[2]))
+            elif item[0] == 're':
+                x,y,r,b = item[1]
+                segments.extend(((x,y,r,y),(x,b,r,b),(x,y,x,b),(r,y,r,b)))
+        for x,y,r,b in segments:
+            x,r = sorted((x,r))
+            y,b = sorted((y,b))
+            if b-y <= .7 and r-x > 8:
+                horizontal[round((y+b)/2,1)].append((x,r))
+            elif r-x <= .7 and b-y > 8:
+                vertical.append((round((x+r)/2,1),y,b))
+    groups = collections.defaultdict(list)
+    for y, intervals in horizontal.items():
+        merged = []
+        for x,r in sorted(intervals):
+            if merged and x <= merged[-1][1] + 2:
+                merged[-1][1] = max(r,merged[-1][1])
+            else:
+                merged.append([x,r])
+        for x,r in merged:
+            if r-x >= width*.22 and 15 <= y <= height-12:
+                groups[(round(x/6),round(r/6))].append((x,y,r))
+    candidates = []
+    for rules in groups.values():
+        band = []
+        for rule in sorted(rules,key=lambda x:x[1]):
+            if band and rule[1]-band[-1][1] > max(155,height*.34):
+                if len(band)>=3:
+                    candidates.append(band)
+                band = []
+            if not band or rule[1]-band[-1][1] >= 4:
+                band.append(rule)
+        if len(band)>=3:
+            candidates.append(band)
+    result = []
+    for band in sorted(candidates,key=lambda rules:len(rules),reverse=True):
+        left,top,right = band[0]
+        bottom = band[-1][1]
+        box = (left,top,right,bottom)
+        if any(within(box,other) and within(other,box) for other,_ in result):
+            continue
+        content = [e for e in entries if within(e.box,box)]
+        if len(content)<2 or any(CAPTION.match(e.text) or e.kind == "formula" for e in content):
+            continue
+        words = page.get_text("words",clip=pdf.Rect(box)+(-.5,-.5,.5,.5))
+        if len(words)<6:
+            continue
+        rules_x = sorted({x for x,y,b in vertical
+                          if left+5 < x < right-5 and min(b,bottom)-max(top,y) > 10})
+        if rules_x:
+            cuts = rules_x
+        else:
+            # Shared blank gutters in a booktabs table give the true column breaks.
+            occupied = []
+            for x,_,r,*_ in sorted(words):
+                if occupied and x <= occupied[-1][1]+.5:
+                    occupied[-1][1] = max(r,occupied[-1][1])
+                else:
+                    occupied.append([x,r])
+            cuts = [(a[1]+b[0])/2 for a,b in zip(occupied,occupied[1:])
+                    if b[0]-a[1] >= max(6,base*.67)]
+            if len(cuts)<2:
+                # Border-only structures with prose crossing the width are unreliable.
+                if len(cuts)==1 and len(band)>=4:
+                    result.append((box,None))
+                continue
+        xs = [left,*cuts,right]
+        if len(xs)>15 or any(b-a<6 for a,b in zip(xs,xs[1:])):
+            result.append((box,None))
+            continue
+        y_rules = [y for _,y,_ in band]
+        ys = [top]
+        for y,b in zip(y_rules,y_rules[1:]):
+            if not rules_x:
+                # Booktabs often draw only top, header and bottom rules. Additional
+                # row boundaries are safe when each baseline spans multiple columns.
+                lines = collections.defaultdict(set)
+                for x,t,r,z,*_ in words:
+                    cy = (t+z)/2
+                    if y < cy < b:
+                        lines[round(cy/2)*2].add(sum((x+r)/2>cut for cut in cuts))
+                baselines = sorted(lines)
+                if len(baselines)>1 and all(len(lines[line])>=2 for line in baselines):
+                    ys.extend((a+c)/2 for a,c in zip(baselines,baselines[1:]))
+                elif len(baselines)>1 and b-y>max(25,base*2.5):
+                    ys = []
+                    break
+            ys.append(b)
+        if not ys or (len(xs)-1)*(len(ys)-1)>300:
+            result.append((box,None))
+            continue
+        cells = []
+        used = 0
+        for row,(y,b) in enumerate(zip(ys,ys[1:]),1):
+            for col,(x,r) in enumerate(zip(xs,xs[1:]),1):
+                inner = (x+1,y+.35,r-1,b-.35)
+                if inner[2] <= inner[0] or inner[3] <= inner[1]:
+                    continue
+                text = ''
+                for line in page.get_textbox((x,y,r,b)).splitlines():
+                    text = join_line(text,clean(line))
+                used += bool(text)
+                cells.append((inner,text,col,col+1,row,row+1))
+        if used >= max(3,len(xs)-1):
+            result.append((box,(xs,ys,cells)))
+    return result
+
+
 def math_line(text):
     symbolic = len(MATH.findall(text))
     words = len(WORD.findall(text))
@@ -382,7 +499,7 @@ def combine(entries, w, base):
     return result
 
 
-def analyze(page, mode="auto", ocr_lines=None, references=False):
+def analyze(page, mode="auto", ocr_lines=None, references=False, *, structured_tables=True):
     width, height = page.rect.width, page.rect.height
     if min(width,height)<=0 or not math.isfinite(width+height):
         raise ValueError("这页的尺寸异常。")
@@ -401,6 +518,15 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
     if len(entries)>5000:
         raise ValueError("此页含过多零散字形，请改用“识别本页”。")
     areas = [] if ocr_lines is not None else art_regions(page,w,h,entries,base)
+    grids = {}
+    if structured_tables and ocr_lines is None and not cover:
+        for box,grid in table_regions(page,w,h,entries,base):
+            area = pdf.Rect(box)
+            if any((area & pdf.Rect(existing)).get_area() > .65*area.get_area() for existing in grids):
+                continue
+            areas = [a for a in areas if not within(a.box, box) and not within(box, a.box)]
+            areas.append(Block("",box,base,kind="table-grid" if grid else "table"))
+            grids[box] = grid
     if cover:
         areas = [region for region in areas if region.kind != "table" or region.box[3] < cover[0]]
     if areas:
@@ -418,6 +544,9 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
         if any(within(e.box,a.box) for a in areas):
             continue
         e.kind = classify(e,page.number,w,h,base)
+        if ocr_lines is not None and e.kind in ('keep','small') and not CJK.search(e.text):
+            if sum(c.isalpha() and not c.isascii() for c in e.text) >= 3:
+                e.kind = 'body'
         if cover:
             if e.box[3] < cover[0] and e.bold and e.size >= base and WORD.search(e.text):
                 e.kind = "title"
@@ -441,6 +570,19 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
     items = combine(ordered,w,base)
     result = []
     for e in items:
+        if e.kind == "table-grid":
+            xs,ys,cells = grids[e.box]
+            extent = pct(display_box(page,e.box),width,height)
+            identity = f"{page.number+1}:{len(result)}"
+            widths = [round((r-x)/(xs[-1]-xs[0]),5) for x,r in zip(xs,xs[1:])]
+            for box,text,col,col_end,row,row_end in cells:
+                result.append({"id":len(result), "pt":round(base,2), "kind":"table_cell",
+                               "text":text, "boxes":[pct(display_box(page,box),width,height)],
+                               "can":bool(WORD.search(text) and re.search(r"[a-z]{2}",text)
+                                          and (" " in text or not re.search(r"[-_0-9]",text))),
+                               "grid":{"id":identity, "bounds":extent,"widths":widths,
+                                       "col":col,"colEnd":col_end,"row":row,"rowEnd":row_end}})
+            continue
         if REFERENCE.fullmatch(e.text):
             references = True
         elif e.kind=="section" and re.match(r"^(?:Appendix|Supplement|[A-Z](?:\.\d+)*\s+[A-Z])",e.text,re.I if e.text.lower().startswith(("appendix","supplement")) else 0):
@@ -458,6 +600,7 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
                        "can":e.kind in ("title","section","body","caption")})
     return {"page":page.number+1,"width":round(width,3),"height":round(height,3),
             "columns":columns,"ocr":ocr_lines is not None, "blocks":result, "references":references,
+            "structured_tables":bool(grids),
             "scanned":not any(len(WORD.findall(b["text"]))>=2 or CJK.search(b["text"]) for b in result)}
 
 

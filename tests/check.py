@@ -54,7 +54,7 @@ class Check(unittest.TestCase):
         with patch('providers.http.client.HTTPSConnection') as con:
             conn=con.return_value
             conn.getresponse.return_value.status=200
-            conn.getresponse.return_value.read.return_value=providers.encode({'choices':[{'message':{'content':'误差降低了 5%。','reasoning_content':'hidden'}}]})
+            conn.getresponse.return_value.read.return_value=providers.encode({'choices':[{'message':{'content':'误差降低了 [MODU_0]。','reasoning_content':'hidden'}}]})
             r=translator.Translator().translate(p,'The error decreased by 5%.','error = 误差\nmodel = 模型')
             self.assertEqual(r['zh'],'误差降低了 5%。')
             self.assertEqual(r['notes'],[])
@@ -79,8 +79,9 @@ class Check(unittest.TestCase):
         q=dict(self.book.info(),page=2)
         a=self.book.page(q)
         self.assertEqual(a['columns'],2)
-        self.assertTrue(all(not b['can'] or b.get('zh') for b in a['blocks']))
-        self.assertTrue({'formula','table'}<={b['kind'] for b in a['blocks']})
+        self.assertTrue(all(not b['can'] or b.get('zh') or b['kind']=='table_cell' for b in a['blocks']))
+        self.assertIn('formula', {b['kind'] for b in a['blocks']})
+        self.assertTrue(any(b['kind'] in ('table','table_cell') for b in a['blocks']))
         b=a['blocks'][1]
         self.book.action('edit',dict(q,id=b['id'],machine=b['machine'],text='校订'))
         self.assertEqual(self.book.page(q)['blocks'][1]['zh'],'校订')
@@ -152,6 +153,25 @@ class Check(unittest.TestCase):
             self.assertIn("一项虚构研究", translated.get_text())
             self.assertIn("许多参与者", translated.get_text())
 
+    def test_formula_and_metrics_survive_model_translation(self):
+        model = translator.Translator()
+        profile = {"provider":"deepseek","model":"deepseek-flash"}
+        source = r"Given \(x=\frac{1}{2}\), the accuracy was 99.75% [20]."
+        answer = {"choices":[{"message":{"content":"给定 [MODU_0]，准确率为 [MODU_1] [MODU_2]。"}}]}
+        with patch.object(translator, 'exchange',return_value=answer) as request:
+            result = model.translate(profile,source)
+            self.assertEqual(result["zh"],r"给定 \(x=\frac{1}{2}\)，准确率为 99.75% [20]。")
+            self.assertNotIn("99.75%",request.call_args.args[2]["messages"][-1]["content"])
+        answer["choices"][0]["message"]["content"]="给定 [MODU_0]，准确率为 99.75%。"
+        with patch.object(translator, 'exchange',return_value=answer), self.assertRaises(providers.ReaderError):
+            model.translate(profile,source)
+        with patch.object(translator,'exchange') as request:
+            self.assertEqual(model.translate(profile,r"\[x = y^2\]")["zh"],r"\[x = y^2\]")
+            request.assert_not_called()
+        masked,values = translator.protect("Description " + "A"*34 + " 99.9% result")
+        self.assertEqual(len(values),1)
+        self.assertEqual(sum(part.count("[MODU_0]") for part in translator.marker_safe_cut(masked,50)),1)
+
     def test_paper_terms_must_appear_in_the_source(self):
         response = {"choices":[{"message":{"content":json.dumps([
             {"term":"Sampling rate","meaning":"采样率"},
@@ -168,6 +188,39 @@ class Check(unittest.TestCase):
             {"term":"sampling rate","meaning":"采样率"},
             {"term":"rate","meaning":"速率"},
         ])
+
+    def test_booktabs_table_translates_cells_and_exports_grid(self):
+        import pymupdf as fitz
+        import pdf_word
+        from layout import analyze
+        from typeset import build
+        with fitz.open() as source, fitz.open() as result:
+            page = source.new_page(width=560,height=720)
+            page.insert_text((45,40),"A Sample Paper",fontsize=18)
+            for y in (111,136,242):
+                page.draw_line((48,y),(505,y))
+            rows = [("Dataset","Classes","Images","Usage"),
+                    ("Ishara-Lipi","36","1,800","Not used directly"),
+                    ("BdSL36","36","40,000","Not used directly"),
+                    ("BdSL-49","49","29,490","All images used")]
+            for bank,y in zip(rows,(127,154,181,208)):
+                for x,value in zip((54,178,275,372),bank):
+                    page.insert_text((x,y),value,fontsize=11)
+            page.insert_text((50,302),"The following paragraph is ordinary prose.",fontsize=11)
+            info = analyze(page)
+            cells = [b for b in info["blocks"] if b.get("grid")]
+            self.assertEqual(len(cells),16)
+            self.assertEqual([b["text"] for b in cells], [word for row in rows for word in row])
+            self.assertEqual([b["text"] for b in cells if not b["can"] and b["grid"]["col"] in (2,3)],
+                             ["36","1,800","36","40,000","49","29,490"])
+            cells[7]["zh"] = "未直接使用"
+            output = build(result,page,info)
+            self.assertIn("未直接使用",output.get_text())
+            word = pdf_word.Writer().page(page,info,8500)
+            document = ET.fromstring(f'<doc xmlns:w="{pdf_word.W}">{word}</doc>')
+            rows_xml = document.findall(".//w:tr",{"w":pdf_word.W})
+            self.assertEqual([len(r.findall("w:tc",{"w":pdf_word.W})) for r in rows_xml], [4,4,4,4])
+            self.assertIn("未直接使用",word)
 
     def test_facsimile_preserves_shading_and_rules_and_leaves_overflow(self):
         import pymupdf as fitz

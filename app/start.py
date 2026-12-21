@@ -6,7 +6,7 @@ from urllib.parse import unquote
 from providers import Profiles, ReaderError, encode, matching_terms, sha, get_models
 from translator import Translator, ROOT, check_translation
 from layout import pdf, analyze, render, clean, display_box, pct
-from ocr import recognize
+from ocr import recognize, languages as ocr_languages, read_region as ocr_region
 import typeset
 from word_import import to_pdf
 from word_export import make_docx
@@ -67,7 +67,7 @@ class Book:
         n=int(q['page'])
         if not 1<=n<=self.count: raise ReaderError('页码超出范围。')
         if q.get('ocr'):
-            self.ocr[n]=recognize(self.pdf[n-1])
+            self.ocr[n]=recognize(self.pdf[n-1], q['ocr'] if isinstance(q['ocr'],str) else 'en-US')
             self.pages.pop(n,None)
         if q.get('native'):
             self.ocr.pop(n,None)
@@ -78,8 +78,19 @@ class Book:
             self.pages.pop(n,None)
         if n not in self.pages:
             prev=self.pages.get(n-1,{}).get('references',False)
-            a=analyze(self.pdf[n-1],self.modes.get(n,'auto'),self.ocr.get(n),prev)
-            a['mode']=self.modes.get(n,'auto')
+            source = self.pdf[n-1]
+            mode = self.modes.get(n,'auto')
+            a=analyze(source,mode,self.ocr.get(n),prev)
+            if a['structured_tables']:
+                legacy = analyze(source,mode,self.ocr.get(n),prev,structured_tables=False)
+                def location(block):
+                    return (block['text'], block['kind'], tuple(tuple(box) for box in block['boxes']))
+                old_ids = {location(block): block['id'] for block in legacy['blocks']}
+                for block in a['blocks']:
+                    old_id = old_ids.get(location(block))
+                    if old_id is not None:
+                        block['prior_id'] = old_id
+            a['mode']=mode
             if len(self.pages)>100: self.pages.pop(next(iter(self.pages)))
             self.pages[n]=a
         if q.get('visit'):
@@ -90,7 +101,10 @@ class Book:
             ident=cfg.identity()
             for orig in a['blocks']:
                 b=orig.copy()
-                key=sha(str(n)+'|'+str(b['id'])+'|'+b['text'])
+                prior = b.pop('prior_id', None)
+                pos = str(b['id']) if not a['structured_tables'] else (
+                    str(prior) if prior is not None else 'grid-v1:'+str(b['id']))
+                key=sha(str(n)+'|'+pos+'|'+b['text'])
                 terms=matching_terms(b['text'],cfg.glossary)
                 machine=sha(key+ident+str(terms))
                 b.update(key=key,machine=machine)
@@ -143,6 +157,11 @@ class Book:
                 raise ReaderError('本页文字过多，请缩小操作范围或另存文档。')
             return {"words":[{"box":pct(display_box(page,w[:4]),page.rect.width,page.rect.height),
                               "text":w[4],"line":f"{w[5]}:{w[6]}"} for w in raw]}
+        if op == 'ocr-region':
+            n=int(q['page'])
+            if not 1<=n<=self.count:
+                raise ReaderError('页码超出范围。')
+            return ocr_region(self.pdf[n-1],q.get('box'),q.get('language'))
         if op=='image': return render(self.pdf[int(q['page'])-1],2800)
         if op in ('facsimile','pdf'):
             scale=max(.75,min(1.65,float(q.get('scale',1))))
@@ -183,7 +202,7 @@ class Book:
             raise ReaderError('文档已更换，请刷新。')
         self.put(doc, key, result)
         self.db.execute("""DELETE FROM tr WHERE rowid IN (
-            SELECT rowid FROM tr WHERE doc=? AND k LIKE 'region:v1:%'
+            SELECT rowid FROM tr WHERE doc=? AND k LIKE 'region:%'
             ORDER BY rowid DESC LIMIT -1 OFFSET 500)""", (doc,))
 
     def put(self,doc,key,value):
@@ -208,6 +227,7 @@ def dispatch(op,q):
         os.startfile(str(output_dir))
         return {}
     if op=='ping': return {}
+    if op=='ocr-languages': return {'languages':ocr_languages()}
     if op=='settings': return dict(cfg.public(),offline=engine.engine.available)
     if op=='save': return cfg.save(q)
     if op=='prefs': return cfg.prefs(q)
@@ -256,7 +276,7 @@ def dispatch(op,q):
                 glossary = cfg.glossary
                 identity = cfg.identity()
                 terms = encode(matching_terms(raw, glossary)).decode("utf-8")
-                key = 'region:v1:' + sha(identity + terms + raw)
+                key = 'region:v2:' + sha(identity + terms + raw)
             existing = worker(book.cached_region, doc, key)
             if existing:
                 return dict(existing, cached=True)
@@ -282,7 +302,7 @@ def dispatch(op,q):
             r=engine.translate(p,b['text'],g,b['kind'])
             worker(book.put,q['doc'],b['machine'],r)
             return dict(b,**r)
-    if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade','vocab-import') or op in ('info','demo','image','words','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
+    if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade','vocab-import') or op in ('info','demo','image','words','ocr-region','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
     raise ReaderError('不支持的操作。')
 
 class Handler(BaseHTTPRequestHandler):

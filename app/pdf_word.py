@@ -101,6 +101,15 @@ class Writer:
 
     def block(self, page, entry, width):
         kind = entry["kind"]
+        if kind == "table_grid":
+            cells = entry["cells"]
+            widths = [round(w*width) for w in cells[0]["grid"]["widths"]]
+            rows = {}
+            for cell in cells:
+                grid = cell["grid"]
+                rows.setdefault(grid["row"], [para()] * len(widths))
+                rows[grid["row"]][grid["col"]-1] = para(cell.get("zh") or cell["text"],9,grid["row"]==1)
+            return table([rows[key] for key in sorted(rows)],widths)
         if kind in ("figure","table","formula"):
             x,y,r,b = entry["boxes"][0]
             rect = pdf.Rect(x*page.rect.width/100,y*page.rect.height/100,
@@ -115,7 +124,16 @@ class Writer:
         return para(entry.get("zh") or entry["text"],size,kind in ("title","section"),"center" if kind=="title" else "left")
 
     def page(self, page, info, width):
-        blocks = info["blocks"]
+        blocks, grids = [], {}
+        for entry in info["blocks"]:
+            grid = entry.get("grid")
+            if not grid:
+                blocks.append(entry)
+                continue
+            if grid["id"] not in grids:
+                cells = grids[grid["id"]] = []
+                blocks.append({"kind":"table_grid","cells":cells,"boxes":[grid["bounds"]]})
+            grids[grid["id"]].append(entry)
         if not blocks:
             return self.picture(page,page.rect,width)
         if info["columns"] != 2:

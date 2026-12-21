@@ -65,26 +65,31 @@ async function exportPDF(){
 
 const previewCard = document.getElementById('translation-preview');
 const previewPane = document.getElementById('right');
-let previewAnchor, previewTimer;
+let previewAnchor, previewTimer, previewPinned=false;
 
 function hidePreview(){
  clearTimeout(previewTimer);
  previewAnchor?.removeAttribute('aria-describedby');
  previewAnchor = null;
+ previewPinned=false;
+ document.getElementById('preview-pin').setAttribute('aria-pressed','false');
  previewCard.hidden = true;
 }
-function showPreview(anchor){
+function showPreview(anchor,pinned=false,explicit=false){
  if(busy)return;
- if(picking || !originalLayout || !anchor.isConnected || document.querySelector('dialog[open]'))return;
+ if((picking&&!explicit) || !originalLayout || !anchor.isConnected || document.querySelector('dialog[open]'))return;
  const [pageNumber,blockId] = anchor.dataset.idx.split('-').map(Number);
  const block = slots[pageNumber-1]?.data?.blocks.find(b => b.id === blockId);
  if(!block?.zh){hidePreview();return}
  hidePreview();
  previewAnchor = anchor;
- previewCard.textContent = block.zh;
- previewCard.scrollTop = 0;
+ previewPinned=pinned;
+ document.getElementById('preview-pin').setAttribute('aria-pressed',String(pinned));
+ const text=document.getElementById('preview-text');
+ text.textContent=block.zh;
+ text.scrollTop=0;
  previewCard.hidden = false;
- anchor.setAttribute('aria-describedby',previewCard.id);
+ anchor.setAttribute('aria-describedby','preview-text');
  const box = anchor.getBoundingClientRect();
  const {offsetWidth:width,offsetHeight:height} = previewCard;
  const margin = 12;
@@ -100,13 +105,18 @@ function previewTarget(target){
  return target instanceof Element && !target.closest('.tools') ? target.closest('[data-idx]') : null;
 }
 function schedulePreview(anchor,delay){
- if(busy||!anchor||anchor===previewAnchor)return;
+ if(busy||previewPinned||!anchor||anchor===previewAnchor)return;
  clearTimeout(previewTimer);
  previewTimer=setTimeout(()=>showPreview(anchor),delay);
 }
 function leavePreview(){
  clearTimeout(previewTimer);
- previewTimer=setTimeout(hidePreview,220);
+ if(previewPinned)return;
+ previewTimer=setTimeout(()=>{
+  const selection=getSelection();
+  if(selection?.toString()&&previewCard.contains(selection.anchorNode))return;
+  hidePreview();
+ },400);
 }
 previewPane.addEventListener('pointerover', e=>{
  if(e.pointerType==='mouse')schedulePreview(previewTarget(e.target),420);
@@ -117,8 +127,19 @@ previewPane.addEventListener('pointerout', e=>{
 previewPane.addEventListener('focusin',e=>schedulePreview(previewTarget(e.target),180));
 previewPane.addEventListener('focusout',leavePreview);
 previewCard.addEventListener('pointerenter',()=>clearTimeout(previewTimer));
+previewCard.addEventListener('pointerdown',event=>{
+ if(event.target.closest('button'))return;
+ previewPinned=true;
+ document.getElementById('preview-pin').setAttribute('aria-pressed','true');
+});
+document.getElementById('preview-pin').onclick=()=>{
+ previewPinned=!previewPinned;
+ document.getElementById('preview-pin').setAttribute('aria-pressed',String(previewPinned));
+};
+document.getElementById('preview-close').onclick=hidePreview;
+document.getElementById('preview-copy').onclick=()=>copy(document.getElementById('preview-text').textContent).catch(error=>toast(error.message));
 previewCard.addEventListener('pointerleave',leavePreview);
 document.addEventListener('pointerdown',e=>{if(!previewCard.contains(e.target))hidePreview()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePreview()});
-document.addEventListener('scroll', e=>{if(e.target!==previewCard)hidePreview()},true);
+document.addEventListener('scroll', e=>{if(!previewPinned&&!previewCard.contains(e.target))hidePreview()},true);
 window.addEventListener('resize',hidePreview);
