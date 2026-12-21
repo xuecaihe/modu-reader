@@ -6,3 +6,4 @@
 - [PyMuPDF](https://pypi.org/project/PyMuPDF/2.3/) 用于 PDF 提取、渲染与排版。
 - [llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b10015) 用于本机运行翻译模型。
 - [腾讯 Hy-MT2 1.8B GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) 提供离线翻译模型。
+- [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) 用于嵌入桌面窗口。构建时下载，授权随构建产物保留。

@@ -18,3 +18,4 @@
 .env
 .env.*
 
+/desktop-bin/

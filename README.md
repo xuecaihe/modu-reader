@@ -6,15 +6,17 @@
 
 ## 安装与启动
 
-1. 把项目解压或克隆到 D 盘，例如 D:\modu-reader。需要 Windows x64 和可用于首次准备的 Python 3.11 或更高版本。
+1. 把项目解压或克隆到 D 盘，例如 D:\modu-reader。需要 Windows x64、Microsoft Edge WebView2 Runtime 和可用于首次准备的 Python 3.11 或更高版本。
 2. 在项目根目录打开 PowerShell。运行下列命令准备 API 版依赖。首次准备需要联网。
-3. 双击 **双击启动.cmd**。默认浏览器会打开本地阅读器，首页自带两页示例。若浏览器未打开，复制命令窗口中的地址。
+3. 双击 **双击启动.cmd**。墨读会打开自己的桌面窗口，首页自带两页示例。
 
 ```powershell
 .\setup.cmd api
 ```
 
 准备脚本将运行库和下载缓存放在项目目录，下载后按清单校验 SHA-256。运行阅读器时，翻译与导出使用的应用数据存放在项目下的 data、导出和 temp 目录。用 GitHub 的源码 ZIP 也可按上述步骤安装。
+
+独立窗口使用 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。界面缓存写入项目的 data/webview2。需要用浏览器排查问题时，可运行 .\双击启动.cmd --browser。
 
 ## 打开 Word 文档
 

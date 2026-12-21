@@ -269,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--no-browser',action='store_true')
+    parser.add_argument('--desktop',action='store_true')
     parser.add_argument('--data',type=Path,default=ROOT/'data')
     args=parser.parse_args()
     if args.data.resolve().drive.upper()!='D:': raise RuntimeError('请在 D 盘运行墨读。')
@@ -283,9 +284,16 @@ if __name__=='__main__':
     url='http://'+host+'/'+token+'/'
     print(url,flush=True)
     print('墨读已启动。请保留此窗口，退出请按 Ctrl+C。关闭阅读页几分钟后自动退出。',flush=True)
-    if not args.no_browser:webbrowser.open(url)
+    closed = threading.Event()
+    if args.desktop:
+        def watch_window():
+            sys.stdin.read()
+            closed.set()
+        threading.Thread(target=watch_window, daemon=True).start()
+    elif not args.no_browser:
+        webbrowser.open(url)
     try:
-        while busy or time.monotonic()-last<240:
+        while busy or (not closed.is_set() and (args.desktop or time.monotonic()-last<240)):
             server.handle_request()
             engine.engine.release_idle()
     except KeyboardInterrupt: pass

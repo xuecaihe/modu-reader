@@ -15,5 +15,6 @@ if errorlevel 1 (
 ) else (
     python.exe -B -X utf8 tools\prepare.py %*
 )
+if errorlevel 1 exit /b %errorlevel%
+powershell.exe -NoProfile -File "%cd%\desktop\build.ps1"
 exit /b %errorlevel%
-
