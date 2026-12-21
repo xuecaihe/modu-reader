@@ -72,6 +72,7 @@ $('file').onchange=e=>{loadFile(e.target.files[0]);e.target.value=''};
 window.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};window.ondragleave=()=>document.body.classList.remove('drag');
 window.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');if(!dialogs.some(d=>d.open))loadFile(e.dataTransfer.files[0])};
 async function openBook(info){
+ clearRegion();
  stopPicking();
  book=info;$('name').textContent=book.name;$('name').title=book.name;$('total').textContent='/ '+book.count;document.title=book.name+' · 墨读';
  setZoom(100);await go(book.page);
@@ -169,6 +170,7 @@ function select(s,i,from){
  if(node){node.scrollIntoView({block:'center',inline:'nearest'});ignored.set(p,p.scrollTop)}
 }
 function render(s){
+ if(region?.s===s)clearRegion();
  const p=s.data,marks=el('div','marks'),article=s.r;
  s.l.replaceChildren(s.img,marks);s.l.style.setProperty('--aspect',p.width+'/'+p.height);
  article.classList.remove('blank');article.replaceChildren();
@@ -183,7 +185,7 @@ function render(s){
  if(originalLayout)addReplica(s)
  if(picking)showPicked()
 }
-function drop(s){releaseReplica(s);
+function drop(s){if(region?.s===s)clearRegion();releaseReplica(s);
  if(s.url)URL.revokeObjectURL(s.url);
  s.r.style.setProperty('--estimate',s.r.offsetHeight+'px');s.r.classList.add('blank');s.r.replaceChildren();s.l.replaceChildren();
  s.img=s.url=s.data=null;
@@ -420,4 +422,6 @@ async function exportWord(){
 }
 bind('docx',async()=>status('Word 已导出。'+await exportWord()));
 bind('view',switchView);bind('pdf',exportPDF);viewChange();bind('html',()=>output(true));bind('md',()=>output(false));
+window.addEventListener("DOMContentLoaded",()=>{
 (async()=>{await settings();await openBook(await api('info'));if(cfg.notice)toast(cfg.notice);setInterval(()=>api('ping').catch(()=>status('阅读器已断开，请重新启动')),30000)})().catch(e=>toast(e.message));
+}, {once:true});

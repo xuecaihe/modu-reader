@@ -5,11 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 from providers import Profiles, ReaderError, encode, matching_terms, sha, get_models
 from translator import Translator, ROOT, check_translation
-from layout import pdf, analyze, render, clean
+from layout import pdf, analyze, render, clean, display_box, pct
 from ocr import recognize
 import typeset
 from word_import import to_pdf
 from word_export import make_docx
+from vocabulary import vocabulary
 from pdf_word import Writer as PDFWordWriter
 
 sample=(ROOT/'demo/sample.pdf').read_bytes()
@@ -123,9 +124,20 @@ class Book:
         return dict(result, placed=len(translations) - unplaced, appendix=unplaced, rebuilt=suffix==".pdf")
 
     def action(self,op,q):
+        if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade'): return vocabulary(self.db,op,q)
         if op=='info': return self.info()
         if op=='demo': return self.open(sample,'示例 · 采样与信号重建.pdf')
         if q['doc']!=self.doc: raise ReaderError('文档已更换，请刷新。')
+        if op=='words':
+            n=int(q['page'])
+            if not 1<=n<=self.count:
+                raise ReaderError('页码超出范围。')
+            page=self.pdf[n-1]
+            raw=page.get_text("words")
+            if len(raw)>12000:
+                raise ReaderError('本页文字过多，请缩小操作范围或另存文档。')
+            return {"words":[{"box":pct(display_box(page,w[:4]),page.rect.width,page.rect.height),
+                              "text":w[4],"line":f"{w[5]}:{w[6]}"} for w in raw]}
         if op=='image': return render(self.pdf[int(q['page'])-1],1900,jpeg=True)
         if op in ('facsimile','pdf'):
             scale=max(.75,min(1.65,float(q.get('scale',1))))
@@ -185,6 +197,15 @@ def dispatch(op,q):
     if op=='trial':
         with engine.lock:
             return engine.translate(cfg.resolve(q),'The sampling rate was increased from 4 Hz to 12 Hz.')
+    if op=='translate-region':
+        raw=q.get("text")
+        if not isinstance(raw,str) or not raw.strip() or len(raw)>12000:
+            raise ReaderError('请选择 12000 字以内的非空文字。')
+        with engine.lock:
+            with cfg.lock:
+                profile=cfg.current()
+                glossary=cfg.glossary
+            return engine.translate(profile,raw,glossary)
     if op=='translate':
         with engine.lock:
             b=worker(book.action,op,q)
@@ -198,7 +219,7 @@ def dispatch(op,q):
             r=engine.translate(p,b['text'],g,b['kind'])
             worker(book.put,q['doc'],b['machine'],r)
             return dict(b,**r)
-    if op in ('info','demo','image','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
+    if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade') or op in ('info','demo','image','words','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
     raise ReaderError('不支持的操作。')
 
 class Handler(BaseHTTPRequestHandler):
@@ -217,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid():return self.send_error(404)
         f=self.path.split('/')[-1] or 'index.html'
-        mime={'index.html':'text/html; charset=utf-8','replica.js':'text/javascript; charset=utf-8','app.js':'text/javascript; charset=utf-8','style.css':'text/css'}
+        mime={'index.html':'text/html; charset=utf-8','replica.js':'text/javascript; charset=utf-8','app.js':'text/javascript; charset=utf-8','region.js':'text/javascript; charset=utf-8','vocabulary.js':'text/javascript; charset=utf-8','style.css':'text/css'}
         if f not in mime:return self.send_error(404)
         self.reply((ROOT/'web'/f).read_bytes(),mime[f])
     def do_POST(self):

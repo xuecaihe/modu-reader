@@ -81,3 +81,16 @@ nav>div{min-width:0;overflow-x:auto;scrollbar-width:thin}
 }
 #pick[aria-pressed="true"], #translatePicked {background:var(--hl);color:var(--green)}
 #translatePicked[hidden], #translation-preview[hidden] {display:none}
+.region-layer{position:absolute;inset:0;z-index:6;pointer-events:none}
+.region-mark{position:absolute;background:#41a9ad4d;box-shadow:inset 0 -1px #0c777c}
+.region-handle{pointer-events:auto;position:absolute;transform:translate(-50%,-4px);width:17px;height:17px;padding:0;border-radius:50%;border:2px solid white;background:#067976;box-shadow:0 1px 4px #00333355;cursor:ew-resize;touch-action:none}
+#region-menu{position:fixed;z-index:91;right:18px;bottom:58px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 5px 18px #14343533}
+#region-menu span{padding:0 8px;font-size:12px;color:var(--dim)}
+#region-output,#region-source{white-space:pre-wrap;overflow-wrap:anywhere;max-height:44vh;overflow:auto}
+#region-output{font-size:max(18px,var(--fs));color:var(--ink)}
+#vocab-search{width:100%}
+#vocab-list{list-style:none;margin:0;padding:0;max-height:43vh;overflow:auto}
+.vocab-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:7px;padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.vocab-row small{color:var(--dim)}
+#review-term{font-size:26px;font-weight:700;overflow-wrap:anywhere}
+#review-meaning{font-size:18px;white-space:pre-wrap}
