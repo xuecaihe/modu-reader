@@ -15,16 +15,16 @@ def distribute(text, boxes):
         text=text[cut:]
     yield text
 
-def paragraph(target,r,b,t,scale):
+def paragraph(target,r,b,t,scale,center):
     heading=b['kind'] in ('title','section')
-    align='center' if abs((r.x0+r.x1)/2-target.rect.width*.5)<3 else 'left'
+    align='center' if abs((r.x0+r.x1)/2-center)<3 else 'left'
     size=b.get('pt') or (15 if heading else 10)
     size=min(size*scale,r.height*.89)
     css=('body{margin:0;padding:0;color:#111;font-family:serif;line-height:1.3;'
          'text-align:%s;font-size:%.2fpt;font-weight:%s}'%(align,size,'bold' if heading else 'normal'))
     safe=html.escape(t.strip()).replace('\n','<br>')
     safe=re.sub(r'[a-zA-Z0-9_./-]{20,}',lambda m:'&#8203;'.join(m.group()[i:i+10] for i in range(0,len(m.group()),10)),safe)
-    target.draw_rect(r+(-1.1,-.25,1.1,.25),color=None,fill=(1,1,1),overlay=True)
+    target.draw_rect(r+(-.25,-.20,.25,.20),color=None,fill=(1,1,1),overlay=True)
     target.insert_htmlbox(r,safe,css=css,scale_low=0,overlay=True)
 
 def build(doc,source,info,dual=False,scale=1):
@@ -47,10 +47,9 @@ def build(doc,source,info,dual=False,scale=1):
             if not t.strip() or min(r.width,r.height)<2:continue
             # Leave embedded charts, tables and equations intact when extraction overlaps them.
             if any(other['kind'] in ('formula','table','figure') and (r & area).get_area()>.12*min(r.get_area(),area.get_area()) for other,area in items):continue
-            paragraph(target,r,b,t,scale)
+            paragraph(target,r,b,t,scale,dx+w/2)
     return target
 
 def preview(source,info,scale):
     with pdf.open() as out:
         return render(build(out,source,info,scale=scale),1850,jpeg=True)
-

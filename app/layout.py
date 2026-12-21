@@ -123,7 +123,33 @@ def merge_spans(spans):
     return clean(line)
 
 
-def block_rows(b, two, w):
+COVER_LABEL = re.compile(r"^(?:manuscript (?:number|id)|article type|keywords?|abstract)\s*[:：]", re.I)
+COVER_NUMBER = re.compile(r"^manuscript (?:number|id)\s*[:：]", re.I)
+
+
+def manuscript_cover(data, width):
+    """Editorial cover sheets often place prose in the right cell of a metadata grid."""
+    spans = [span for block in data for line in block.get("lines", [])
+             for span in line["spans"] if span["text"].strip()]
+    labels = [s for s in spans if COVER_LABEL.match(s["text"].strip())]
+    if not any(COVER_NUMBER.match(s["text"].strip()) for s in labels):
+        return None
+    if not any(s["text"].strip().lower().startswith("abstract") for s in labels):
+        return None
+    candidates = []
+    for label in labels:
+        x, _, right, _ = label["bbox"]
+        for s in spans:
+            left = s["bbox"][0]
+            if (abs(s["origin"][1]-label["origin"][1]) < 2
+                    and left-right > .025*width and .14*width < left-x < .58*width):
+                candidates.append(left)
+    if not candidates:
+        return None
+    return (min(s["bbox"][1] for s in labels), min(candidates) - .5)
+
+
+def block_rows(b, two, w, cover=None):
     # Some PDF generators emit several independent "lines" on the same baseline.
     pieces = []
     for l in b.get("lines", []):
@@ -144,7 +170,11 @@ def block_rows(b, two, w):
     for y, spans in rows:
         spans.sort(key=lambda s:s["bbox"][0])
         groups = {0:spans}
-        if two and spans[0]["bbox"][0] < w*.45 and spans[-1]["bbox"][2] > w*.55:
+        if cover and y >= cover[0]:
+            left = [s for s in spans if s["bbox"][0] < cover[1]]
+            right = [s for s in spans if s["bbox"][0] >= cover[1]]
+            groups = {k: group for k, group in ((1,left),(2,right)) if group}
+        elif two and spans[0]["bbox"][0] < w*.45 and spans[-1]["bbox"][2] > w*.55:
             for k in range(1, len(spans)):
                 if spans[k-1]["bbox"][2] <= w*.495 and spans[k]["bbox"][0] >= w*.505 and spans[k]["bbox"][0]-spans[k-1]["bbox"][2] > w*.021:
                     groups = {1:spans[:k], 2:spans[k:]}
@@ -364,10 +394,15 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
         data = ocr_lines
     base = font_mode(data)
     columns = {"one":1,"two":2}.get(mode) or infer_columns(data,w,base)
-    entries = [e for block in data if block.get("type",0)==0 for e in block_rows(block, columns==2, w)]
+    cover = manuscript_cover(data, w) if page.number == 0 and ocr_lines is None else None
+    if cover and mode == "auto":
+        columns = 1
+    entries = [e for block in data if block.get("type",0)==0 for e in block_rows(block, columns==2, w, cover)]
     if len(entries)>5000:
         raise ValueError("此页含过多零散字形，请改用“识别本页”。")
     areas = [] if ocr_lines is not None else art_regions(page,w,h,entries,base)
+    if cover:
+        areas = [region for region in areas if region.kind != "table" or region.box[3] < cover[0]]
     if areas:
         available = [e for e in entries if not any(within(e.box,a.box) for a in areas)]
         size_weights = collections.Counter()
@@ -376,16 +411,21 @@ def analyze(page, mode="auto", ocr_lines=None, references=False):
                 size_weights[round(e.size*2)/2] += len(e.text)
         if size_weights and sum(size_weights.values())>380:
             base=size_weights.most_common(1)[0][0]
-        if mode=="auto" and any(a.box[2]-a.box[0]>.60*w for a in areas):
+        if mode=="auto" and not cover and any(a.box[2]-a.box[0]>.60*w for a in areas):
             columns=infer_columns([b for b in data if not any(within(b["bbox"],a.box) for a in areas)],w,base)
     kept = []
     for e in entries:
         if any(within(e.box,a.box) for a in areas):
             continue
         e.kind = classify(e,page.number,w,h,base)
+        if cover:
+            if e.box[3] < cover[0] and e.bold and e.size >= base and WORD.search(e.text):
+                e.kind = "title"
+            elif e.box[1] >= cover[0] - 2 and e.box[2] < cover[1] and COVER_LABEL.fullmatch(e.text):
+                e.kind = "section"
         if e.kind!="skip":
             kept.append(e)
-    if page.number==0:
+    if page.number==0 and not cover:
         titles = [e for e in kept if e.kind=="title"]
         if titles:
             title_size = max(e.size for e in titles)
@@ -428,4 +468,3 @@ def render(page, target_width=1600, *, jpeg=False):
     scale = min(target_width/w, 4500/max(w,h), math.sqrt(10500000/(w*h)))
     pix = page.get_pixmap(matrix=pdf.Matrix(scale,scale),alpha=False,colorspace=pdf.csRGB)
     return pix.tobytes("jpeg",jpg_quality=91) if jpeg else pix.tobytes("png")
-

@@ -92,4 +92,37 @@ class Check(unittest.TestCase):
         self.assertIn("链接说明", "".join(body[-2].itertext()))
         self.assertEqual(body[-1].tag, w+"sectPr")
 
+    def test_manuscript_cover_keeps_title_and_abstract_cells_separate(self):
+        import pymupdf as fitz
+        from layout import analyze
+        from typeset import build
+        with fitz.open() as source, fitz.open() as result:
+            page = source.new_page(width=600, height=800)
+            page.insert_textbox((20,35,580,65), "Journal of Sample Studies", fontsize=20, fontname="hebo", align=1)
+            page.insert_textbox((30,68,570,106), "A Fictional Study of Layout and Language", fontsize=14, fontname="hebo", align=1)
+            for y in (135,160,185,210,370):
+                page.draw_line((45,y),(555,y),width=.5)
+            for x in (45,211,555):
+                page.draw_line((x,135),(x,370),width=.5)
+            for y,label,value in ((150,"Manuscript Number:","EXAMPLE-42"),(175,"Article Type:","Research paper"),
+                                  (200,"Keywords:",""),(225,"Abstract:","Many participants read from a sample document.")):
+                page.insert_text((48,y),label,fontsize=10)
+                if value:
+                    page.insert_text((215,y),value,fontsize=10)
+            page.insert_text((215,238),"This second sentence belongs in the same cell.",fontsize=10)
+            info = analyze(page)
+            blocks = info["blocks"]
+            title = next(b for b in blocks if "A Fictional Study" in b["text"])
+            label = next(b for b in blocks if b["text"] == "Abstract:")
+            body = next(b for b in blocks if "Many participants" in b["text"])
+            self.assertTrue(all(b["can"] for b in (label,body,title)))
+            self.assertLess(label["boxes"][0][2], 211/6)
+            self.assertGreater(body["boxes"][0][0], 211/6)
+            for b,t in [(label,"摘要"),(body,"许多参与者阅读了一份示例文档。"),(title,"一项虚构研究")]:
+                b["zh"] = t
+            translated = build(result,page,info,dual=True)
+            self.assertIn("一项虚构研究", translated.get_text())
+            self.assertIn("许多参与者", translated.get_text())
+
+
 if __name__=='__main__': unittest.main()
