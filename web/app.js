@@ -92,7 +92,7 @@ function refresh(){if(!page)return;
  $('translate').textContent=busy?'暂停':n&&n===blocks.length?'重译本页':'翻译本页';
  $('translate').disabled=!busy&&!blocks.length;
  $('columns').textContent=(page.ocr?'OCR · ':'')+(page.columns===2?'双栏':'单栏');
- if(!busy)status(book.demo?'内置示例 · 拖入 PDF 或 Word 开始阅读':page.ocr?'英文 OCR · 请核对识别结果':page.scanned?'图片页 · 可在更多选项中识别文字':n===blocks.length?'本页已完成 · 点击段落对照':'点击“翻译本页”或选段翻译');
+ if(!busy)status(book.demo?'内置示例 · 拖入 PDF 或 Word 开始阅读':page.ocr?'英文 OCR · 请核对识别结果':page.scanned?'图片页 · 可在更多选项中识别文字':n===blocks.length?'本页已完成 · 拖选原文可查看或翻译':'拖选原文可查看或翻译');
 }
 
 const L=$('left'),R=$('right'),bar=$('split'), narrow=matchMedia('(max-width:710px)');
@@ -162,6 +162,7 @@ for(const p of [L,R]){
  p.onscroll=()=>{if(drag||!slots.length||ignored.get(p)===p.scrollTop)return;ignored.delete(p);leader=p;sync(p)};
 }
 function select(s,i,from){
+ if(busy||document.body.classList.contains('source-only'))return;
  focusPage(s.n);
  document.querySelectorAll('.active').forEach(e=>e.classList.remove('active'));
  active=s.n+'-'+i;
@@ -179,7 +180,7 @@ function render(s){
  for(const b of p.blocks){
   b.n=s.n;
   b.boxes.forEach(([x,y,r,t],j)=>{const m=el('div','box');m.dataset.idx=s.n+'-'+b.id;if(!j)m.id='mark'+m.dataset.idx;
-   Object.assign(m.style,{left:x+'%',top:y+'%',width:(r-x)+'%',height:(t-y)+'%'});m.onclick=()=>select(s,b.id,'left');marks.append(m)});
+   Object.assign(m.style,{left:x+'%',top:y+'%',width:(r-x)+'%',height:(t-y)+'%'});marks.append(m)});
   article.append(block(b))
  }
  if(originalLayout)addReplica(s)
@@ -215,7 +216,7 @@ async function go(n,extra={}){
  if(!Number.isInteger(n)||n<1||n>book.count){$('num').value=current;return}
  const seq=++generation;
  clearTimeout(visitTimer);observers.forEach(o=>o.disconnect());slots.forEach(s=>{releaseReplica(s);if(s.url)URL.revokeObjectURL(s.url)});
- L.replaceChildren();R.replaceChildren();slots=[];leader=L;active=-1;ratio(cfg.split||50);
+ clearRegion();L.replaceChildren();R.replaceChildren();slots=[];leader=L;active=-1;ratio(cfg.split||50);
  for(let j=1;j<=book.count;j++){
  const l=el('div','sheet'),r=el('article','blank');
  l.dataset.n=r.dataset.n=j;r.dataset.total=book.count;
@@ -252,7 +253,7 @@ function updateBlock(b,n){
  redraw(s,180)
  }
  preserve(()=>$(node.id)?.replaceWith(node));
- if(active===n+'-'+b.id)node.classList.add('active');
+ if(active===n+'-'+b.id && !busy)node.classList.add('active');
  if(picking)showPicked();
  if(current===n)refresh()
 }
@@ -275,6 +276,7 @@ function block(b){
  if(b.notes?.length)d.append(el('span','warn','△ '+b.notes.join(' · ')));
  const tools=el('div','tools');
  if(!b.manual)tools.append(action(b.zh?'重译':'翻译此段',()=>translate('single',b)));
+ tools.append(action('看原文',()=>viewSource(b.text)));
  tools.append(action('复制原文',()=>copy(b.text)));
  if(b.zh)tools.append(action('复制译文',()=>copy(b.zh)));
  tools.append(action('校订',()=>edit(b)));d.append(tools)
@@ -293,6 +295,11 @@ async function saveEdit(reset){
 bind('commit',()=>saveEdit(false));bind('reset',()=>saveEdit(true));
 function lock(on,allowRead=false){
  busy=on;stop=false;reading=allowRead;
+ if(on){
+  active=-1;
+  document.querySelectorAll('.active[data-idx]').forEach(node=>node.classList.remove('active'));
+  hidePreview();
+ }
  for(const id of ['open','settings','terms','more','export','num','all','pick'])$(id).disabled=on;
  $('num').disabled=on&&!reading;showPicked();refresh()
 }
@@ -370,6 +377,15 @@ for(const pane of [$('left'),$('right')]){
  pane.addEventListener('dblclick',handle,true);
  pane.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')handle(e)},true);
 }
+bind('source-only',()=>{
+ const at=anchor(L),only=document.body.classList.toggle('source-only');
+ $('source-only').setAttribute('aria-pressed',String(only));
+ $('source-only').textContent=only?'原译对照':'仅原文';
+ hidePreview();stopPicking();active=-1;
+ document.querySelectorAll('.active[data-idx]').forEach(node=>node.classList.remove('active'));
+ restore(L,at);
+ if(!only)restore(R,at);
+});
 bind('pick',()=>{
  if(busy)return;
  if(picking){stopPicking();return}

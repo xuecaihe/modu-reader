@@ -68,7 +68,7 @@ function drawRegion(){
 }
 function showRegion(g,e){
  const {s,words}=g;
- if(!words.length){toast('本页没有可选择的文字层。');return}
+ if(!words.length||g.startWord<0)return;
  const point=relativePoint(s,e),to=nearestWord(words,point);
  const from=g.startWord;
  let indices;
@@ -78,7 +78,7 @@ function showRegion(g,e){
   indices=Array.from({length:b-a+1},(_,i)=>a+i);
  }else{
   const low=Math.min(from,to),high=Math.max(from,to);
-  if(g.exact)indices=Array.from({length:high-low+1},(_,i)=>low+i);
+  if(!g.paragraph)indices=Array.from({length:high-low+1},(_,i)=>low+i);
   else{
    const ids=new Set(words.slice(low,high+1).map(w=>w.paragraph));
    indices=words.flatMap((w,i)=>ids.has(w.paragraph)?[i]:[])
@@ -86,17 +86,47 @@ function showRegion(g,e){
  }
  if(region?.s!==s){if(region)region.layer.remove(); const layer=el('div','region-layer');s.l.append(layer);region={s,layer}}
  Object.assign(region,{words,indices});
- drawRegion();regionMenu.hidden=false;hidePreview();
+ drawRegion();hidePreview();
+}
+function openRegionMenu(x,y){
+ regionMenu.hidden=false;
+ const margin=12,{offsetWidth:width,offsetHeight:height}=regionMenu;
+ regionMenu.style.left=Math.max(margin,Math.min(x,innerWidth-width-margin))+'px';
+ regionMenu.style.top=Math.max(margin,Math.min(y+12,innerHeight-height-margin))+'px';
+}
+function viewSource(text){
+ $('source-output').textContent=text;
+ show('source-result');
+}
+bind('copy-source',()=>copy($('source-output').textContent));
+bind('read-region-source',()=>{if(region)viewSource(selectionText(region))});
+bind('region-paragraph',()=>{
+ if(!region)return;
+ const ids=new Set(region.indices.map(i=>region.words[i].paragraph));
+ region.indices=region.words.flatMap((word,i)=>ids.has(word.paragraph)?[i]:[]);
+ drawRegion();
+});
+for(const pane of [L,R])pane.addEventListener('scroll',()=>{regionMenu.hidden=true});
+window.addEventListener('resize',()=>{regionMenu.hidden=true});
+function nearText(s,words,point){
+ const i=nearestWord(words,point);
+ if(i<0)return -1;
+ const [x,y]=point,[l,t,r,b]=words[i].box;
+ return x>=l-1&&x<=r+1&&y>=t-.6&&y<=b+.6?i:-1;
+}
+function resetGesture(){
+ gesture=null;
+ regionMenu.hidden=true;
 }
 $('left').addEventListener('pointerdown',e=>{
- if(e.button!==0 || e.pointerType!=='mouse' || busy || picking)return;
+ if(e.button!==0 || e.pointerType!=='mouse' || picking)return;
  const sheet=e.target.closest('.sheet'),s=slots[Number(sheet?.dataset.n)-1];
  if(!s?.data)return;
  const edge=e.target.closest('.region-handle')?.dataset.edge;
  const other=edge&&region?.indices[edge==='start'?region.indices.length-1:0];
- const g={s,edge,other,exact:e.altKey,x:e.clientX,y:e.clientY,pointer:e.pointerId,point:relativePoint(s,e)};
- gesture=g;
- g.pending=sourceWords(s).then(words=>{g.words=words;g.startWord=nearestWord(words,g.point)}).catch(error=>{g.error=error});
+ const g={s,edge,other,paragraph:e.shiftKey,x:e.clientX,y:e.clientY,pointer:e.pointerId,point:relativePoint(s,e)};
+ resetGesture();gesture=g;
+ g.pending=sourceWords(s).then(words=>{g.words=words;g.startWord=edge?nearestWord(words,g.point):nearText(s,words,g.point)}).catch(error=>{g.error=error});
  if(edge){e.preventDefault();$('left').setPointerCapture(e.pointerId)}
 });
 window.addEventListener('pointermove',e=>{
@@ -108,44 +138,55 @@ window.addEventListener('pointermove',e=>{
 window.addEventListener('pointerup',async e=>{
  const g=gesture;if(!g||g.pointer!==e.pointerId)return;
  gesture=null;
- if(!g.dragged){if(!g.edge)clearRegion();return}
+ if(!g.dragged){if(!g.edge)clearRegion();else openRegionMenu(e.clientX,e.clientY);return}
  suppressRegionClick=true;setTimeout(()=>suppressRegionClick=false,0);
- try{await g.pending;if(g.error)throw g.error;if(g.s===slots[g.s.n-1])showRegion(g,e)}catch(error){toast(error.message)}
+ try{await g.pending;if(g.error)throw g.error;if(g.s===slots[g.s.n-1]&&g.startWord>=0){showRegion(g,e);openRegionMenu(e.clientX,e.clientY)}}catch(error){toast(error.message)}
 });
 window.addEventListener('pointercancel',()=>gesture=null);
 $('left').addEventListener('click',e=>{
  if(suppressRegionClick){e.preventDefault();e.stopImmediatePropagation()}
 },true);
-$('left').addEventListener('contextmenu',async e=>{
- if(busy||picking)return;
+async function chooseWord(e){
+ if(picking)return;
  const node=e.target.closest('.sheet'),s=slots[Number(node?.dataset.n)-1];
  if(!s?.data)return;
  e.preventDefault();
  try{
   const words=await sourceWords(s);
-  if(!words.length){toast('本页没有可选择的文字层。');return}
-  const index=nearestWord(words,relativePoint(s,e));
+  if(s!==slots[s.n-1]||!words.length)return;
+  const index=nearText(s,words,relativePoint(s,e));
+  if(index<0){clearRegion();return}
   if(region?.s!==s||!region.indices.includes(index))showRegion({s,words,startWord:index},e);
-  regionMenu.hidden=false; $('translate-region').focus({preventScroll:true})
+  openRegionMenu(e.clientX,e.clientY)
  }catch(error){toast(error.message)}
-});
+}
+$('left').addEventListener('contextmenu',chooseWord);
+$('left').addEventListener('dblclick',chooseWord);
 bind('clear-region',clearRegion);
 bind('translate-region',async()=>{
  if(!region||busy)return;
- if(!ready()){configure();return}
+ const {s}=region;
  const text=selectionText(region);
  if(!text.trim())return;
- const remote=cfg.active!=='offline';
- if(remote&&!confirm('将向 '+cfg.profiles[cfg.active].base+' 发送这段选中文字，可能产生费用。继续？'))return;
- lock(true);
+ const request={...ctx(s.n),text};
  $('translate-region').disabled=true;
+ let locked=false;
  try{
-  status('正在翻译选区…');
-  const origin=book.name+' · 第 '+region.s.n+' 页';
-  const result=await api('translate-region',{...ctx(region.s.n),text});
+  let result=await api('translate-region',{...request,cache_only:true});
+  if(request.doc!==book.doc)return;
+  if(!result.cached){
+   if(busy)return;
+   if(!ready()){configure();return}
+   const remote=cfg.active!=='offline';
+   if(remote&&!confirm('将向 '+cfg.profiles[cfg.active].base+' 发送选中文字，可能产生费用。继续？'))return;
+   lock(true);locked=true;
+   status('正在翻译选区…');
+   result=await api('translate-region',request);
+  }
+  const origin=book.name+' · 第 '+s.n+' 页';
   $('region-origin').textContent=origin;$('region-source').textContent=text;$('region-output').textContent=result.zh;
   show('range-result')
- }finally{$('translate-region').disabled=false;lock(false)}
+ }finally{$('translate-region').disabled=false;if(locked)lock(false)}
 });
 bind('copy-region',()=>copy($('region-output').textContent));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!rangePanel.open)clearRegion()});

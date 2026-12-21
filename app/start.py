@@ -124,7 +124,7 @@ class Book:
         return dict(result, placed=len(translations) - unplaced, appendix=unplaced, rebuilt=suffix==".pdf")
 
     def action(self,op,q):
-        if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade'): return vocabulary(self.db,op,q)
+        if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade','vocab-import'): return vocabulary(self.db,op,q)
         if op=='info': return self.info()
         if op=='demo': return self.open(sample,'示例 · 采样与信号重建.pdf')
         if q['doc']!=self.doc: raise ReaderError('文档已更换，请刷新。')
@@ -167,6 +167,20 @@ class Book:
             return self.page(q)['blocks'][b['id']]
         return b
 
+    def cached_region(self, doc, key):
+        if doc != self.doc:
+            raise ReaderError('文档已更换，请刷新。')
+        row = self.db.execute('SELECT v FROM tr WHERE doc=? AND k=?', (doc, key)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def put_region(self, doc, key, result):
+        if doc != self.doc:
+            raise ReaderError('文档已更换，请刷新。')
+        self.put(doc, key, result)
+        self.db.execute("""DELETE FROM tr WHERE rowid IN (
+            SELECT rowid FROM tr WHERE doc=? AND k LIKE 'region:v1:%'
+            ORDER BY rowid DESC LIMIT -1 OFFSET 500)""", (doc,))
+
     def put(self,doc,key,value):
         self.db.execute('INSERT OR REPLACE INTO tr VALUES (?,?,?)',(doc,key,encode(value)))
 
@@ -201,11 +215,26 @@ def dispatch(op,q):
         raw=q.get("text")
         if not isinstance(raw,str) or not raw.strip() or len(raw)>12000:
             raise ReaderError('请选择 12000 字以内的非空文字。')
+        raw = raw.strip()
+        doc = q.get('doc')
         with engine.lock:
             with cfg.lock:
-                profile=cfg.current()
-                glossary=cfg.glossary
-            return engine.translate(profile,raw,glossary)
+                glossary = cfg.glossary
+                identity = cfg.identity()
+                terms = encode(matching_terms(raw, glossary)).decode("utf-8")
+                key = 'region:v1:' + sha(identity + terms + raw)
+            existing = worker(book.cached_region, doc, key)
+            if existing:
+                return dict(existing, cached=True)
+            if q.get('cache_only') is True:
+                return {"cached": False}
+            with cfg.lock:
+                if identity != cfg.identity() or glossary != cfg.glossary:
+                    raise ReaderError('翻译设置已变更，请重试。')
+                profile = cfg.current()
+            result = engine.translate(profile, raw, glossary)
+            worker(book.put_region, doc, key, result)
+            return result
     if op=='translate':
         with engine.lock:
             b=worker(book.action,op,q)
@@ -219,7 +248,7 @@ def dispatch(op,q):
             r=engine.translate(p,b['text'],g,b['kind'])
             worker(book.put,q['doc'],b['machine'],r)
             return dict(b,**r)
-    if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade') or op in ('info','demo','image','words','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
+    if op in ('vocab-list','vocab-save','vocab-delete','vocab-grade','vocab-import') or op in ('info','demo','image','words','facsimile','pdf','docx','page','edit','clear'): return worker(book.action,op,q)
     raise ReaderError('不支持的操作。')
 
 class Handler(BaseHTTPRequestHandler):

@@ -18,6 +18,34 @@ class Check(unittest.TestCase):
         self.book.db.close()
         self.book.pdf.close()
         self.temp.cleanup()
+    def test_region_translation_reuses_only_matching_cache(self):
+        self.cfg.save(dict(provider='deepseek',key='local-test',model='deepseek-flash'))
+        request = {"doc": self.book.doc, "text": "The sampling rate increased."}
+        with patch.object(start, 'book', self.book, create=True), \
+             patch.object(start, 'worker', side_effect=lambda fn, *args: fn(*args)), \
+             patch.object(start.engine, 'translate', return_value={"zh": "采样率提高了。"}) as translate:
+            self.assertFalse(start.dispatch('translate-region', dict(request, cache_only=True))["cached"])
+            self.assertEqual(start.dispatch('translate-region', request)["zh"], "采样率提高了。")
+            self.assertTrue(start.dispatch('translate-region', dict(request, cache_only=True))["cached"])
+            translate.assert_called_once()
+            self.cfg.save(dict(provider='deepseek',model='deepseek-pro'))
+            self.assertFalse(start.dispatch('translate-region', dict(request, cache_only=True))["cached"])
+            self.book.action('clear', request)
+            self.assertEqual(self.book.db.execute("SELECT count(*) FROM tr").fetchone()[0], 0)
+
+    def test_vocabulary_import_preserves_existing_entries(self):
+        self.book.action('vocab-save', {"term":"FFT", "meaning":"快速傅里叶变换"})
+        imported = self.book.action('vocab-import', {
+            "text": 'term,meaning,source\nfft,old,\n"rate, raw",采样率,paper',
+            "format": "csv"
+        })
+        self.assertEqual(imported, {"inserted": 1, "skipped": 1})
+        words = {w["term"]: w["meaning"] for w in self.book.action('vocab-list', {})["words"]}
+        self.assertEqual(words, {"FFT": "快速傅里叶变换", "rate, raw": "采样率"})
+        with self.assertRaises(providers.ReaderError):
+            self.book.action('vocab-import', {"text": "valid\n=x"})
+        self.assertEqual(len(self.book.action('vocab-list', {})["words"]), 2)
+
     def test_deepseek(self):
         self.cfg.save(dict(provider='deepseek',key='fake_key_for_tests',model='deepseek-flash',base='https://ignored.invalid'))
         p=self.cfg.current()

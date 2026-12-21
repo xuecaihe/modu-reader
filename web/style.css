@@ -7,10 +7,10 @@ header,nav,footer,nav>div,strong,.row,.actions,.pager,#foot{display:flex;align-i
 header{padding:13px 22px;gap:12px}strong{font-size:21px;letter-spacing:2px;margin-right:14px;white-space:nowrap}#name,.space{flex:1;min-width:0}#name,#status,#settings{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#settings{max-width:260px;color:var(--green)}#name{padding-left:8px}
 nav{gap:0}nav>div{width:50%;padding:8px 23px;gap:5px}nav>div+div{border-left:1px solid var(--line)}nav b{margin-right:9px;font-size:14px;white-space:nowrap}nav button:not(.primary),footer button{border-color:transparent;background:transparent;padding:7px 9px;color:var(--dim)}nav button:hover:not(.primary),footer button:hover,#link.on{color:var(--green);background:var(--hl)}
 #columns,#progress,#status,dialog p{color:var(--dim);font-size:13px}
-main{min-height:0;display:grid;grid-template-columns:50% 50%}section{min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#a9b8b5 transparent}#left{padding:18px 20px}#paper{position:relative;width:100%;margin:auto;background:white;box-shadow:0 1px 6px #082d3117}#image{display:block;width:100%}#marks{position:absolute;inset:0}.box{position:absolute;cursor:pointer;border-radius:2px}.box.active,.box:hover{background:#09ab8724;outline:1.5px solid #0a9b7d}
+main{min-height:0;display:grid;grid-template-columns:50% 50%}section{min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#a9b8b5 transparent}#left{padding:18px 20px}#paper{position:relative;width:100%;margin:auto;background:white;box-shadow:0 1px 6px #082d3117}#image{display:block;width:100%}#marks{position:absolute;inset:0}.box{position:absolute;cursor:pointer;border-radius:2px}.box.active{background:#09ab8724;outline:1.5px solid #0a9b7d}
 #right{background:var(--paper);border-left:1px solid var(--line)}
 article{max-width:810px;margin:auto;padding:32px clamp(25px,3.2vw,62px) 100px;font-size:var(--fs);line-height:1.95;overflow-wrap:anywhere}
-.block{position:relative;cursor:pointer;margin:0 -12px 5px;padding:5px 12px;border-radius:5px;white-space:pre-wrap}.block.active,.block:hover{background:var(--hl);box-shadow:inset 3px 0 var(--green)}
+.block{position:relative;cursor:pointer;margin:0 -12px 5px;padding:5px 12px;border-radius:5px;white-space:pre-wrap}.block.active{background:var(--hl);box-shadow:inset 3px 0 var(--green)}
 .title{font-size:1.63em;line-height:1.45;font-weight:700;letter-spacing:.02em}.section{font-size:1.18em;font-weight:650;margin-top:17px;line-height:1.6;color:var(--green)}.caption,.keep,.pending{font-size:.86em;color:var(--dim);line-height:1.72}.pending{font-family:Georgia,serif;font-size:1em}.caption{margin-bottom:16px}.keep{max-height:160px;overflow:auto}.art{display:block;max-width:100%;margin:5px auto}.tools{display:none;position:absolute;right:2px;top:-30px;z-index:3;gap:1px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 3px 10px #0012;padding:2px}.block.active .tools,.block:focus-within .tools{display:flex}.tools button{border:0;padding:5px 9px;font-size:12px;color:var(--green)}.warn,.label{display:block;color:#955523;font-size:12px;font-weight:400;font-family:"Microsoft YaHei",sans-serif}.night .warn{color:#fbc491}.label{color:var(--green)}.hint{font:13px/1.8 "Microsoft YaHei",sans-serif;color:var(--dim);margin-bottom:22px;border-bottom:1px solid var(--line);padding-bottom:13px}
 footer{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;padding:6px 20px;border-top:1px solid var(--line)}#foot{justify-content:flex-end}.pager button{font-size:22px;padding:0 10px}#num{width:52px;padding:5px;text-align:center}#total{color:var(--dim)}
 dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:15px;width:min(510px,95vw);padding:26px;box-shadow:0 20px 65px #102a3233;max-height:94dvh}dialog::backdrop{background:#0b232b66}h2{font-size:19px;margin:0 0 20px}label{display:block;font-size:13px;margin:13px 0}label input:not([type=checkbox]),select,textarea{width:100%;margin-top:6px;padding:10px}textarea{resize:vertical;line-height:1.7}.row{justify-content:space-between}.row label{margin:0}.row input{flex:1}input[type=checkbox]{accent-color:var(--green)}input:read-only{color:var(--dim);background:var(--bg)}dialog p{line-height:1.75;overflow-wrap:anywhere}#original{max-height:24vh;overflow:auto}#feedback{color:var(--green)}.actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}#toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);background:#19393a;color:white;line-height:1.6;padding:11px 20px;border-radius:9px;z-index:99;max-width:90vw}body.drag main{outline:4px dashed var(--green);outline-offset:-6px}
@@ -46,7 +46,7 @@ nav>div{min-width:0;overflow-x:auto;scrollbar-width:thin}
 .copyPage{position:absolute;inset:0;width:100%;height:100%;display:block}
 .night .copyPage{filter:invert(.88) hue-rotate(180deg)}
 .fixedLayout .block{position:absolute;padding:0;margin:0;border-radius:1px;overflow:visible;max-height:none}
-.fixedLayout .block:hover,.fixedLayout .block.active{background:#09ab871c;outline:1px solid #0a9b7d}
+.fixedLayout .block.active{background:#09ab871c;outline:1px solid #0a9b7d}
 .fixedLayout .block.active{z-index:4}
 .fixedLayout .block:not(.east) .tools{left:0;right:auto}
 .fixedLayout .low.active .tools{top:100%;transform:none}
@@ -94,3 +94,13 @@ nav>div{min-width:0;overflow-x:auto;scrollbar-width:thin}
 .vocab-row small{color:var(--dim)}
 #review-term{font-size:26px;font-weight:700;overflow-wrap:anywhere}
 #review-meaning{font-size:18px;white-space:pre-wrap}
+
+#source-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:56vh;overflow:auto;font-size:max(18px,var(--fs))}
+#region-menu:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;max-width:min(540px,calc(100vw - 24px));right:auto;bottom:auto}
+.source-only main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.source-only #right,.source-only #split,.source-only nav>div+div{display:none}
+.source-only nav>div:first-child{width:100%}
+#source-only[aria-pressed=true]{background:var(--hl)}
+
+#left .box{cursor:text}
+.picking #left .box{cursor:pointer}

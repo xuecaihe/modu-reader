@@ -65,3 +65,60 @@ bind('save-region-word',()=>{
  if(region)addVocabulary(selectionText(region),'',book.name+' · 第 '+region.s.n+' 页')
 });
 bind('save-result-word',()=>addVocabulary($('region-source').textContent,$('region-output').textContent,$('region-origin').textContent));
+
+let vocabularyImportFormat = '';
+function closeVocabularyImport(){
+ $('vocab-import-dialog').close();
+ show('vocab-dialog');
+}
+bind('vocab-import',()=>{
+ vocabularyImportFormat='';
+ $('vocab-file').value='';
+ $('vocab-import-text').value='';
+ $('vocab-dialog').close();
+ show('vocab-import-dialog');
+});
+bind('vocab-import-cancel',closeVocabularyImport);
+$('vocab-import-dialog').addEventListener('cancel',event=>{
+ event.preventDefault();
+ closeVocabularyImport();
+});
+$('vocab-file').addEventListener('change',async ()=>{
+ const file=$('vocab-file').files[0];
+ if(!file)return;
+ try{
+  if(file.size>1_000_000)throw Error('词表文件过大，请拆分后再导入。');
+  $('vocab-import-text').value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  vocabularyImportFormat=file.name.split('.').at(-1).toLowerCase();
+ }catch(error){toast(error instanceof TypeError?'请把词表保存为 UTF-8 再导入。':error.message)}
+});
+bind('vocab-import-save',async()=>{
+ const button=$('vocab-import-save');
+ const text=$('vocab-import-text').value;
+ const header=text.split(/\r?\n/).find(line=>line.trim())||'';
+ const format=vocabularyImportFormat||(header.includes('\t')?'tsv':/^\s*"(?:[^"]|"")*"\s*,|^\s*[^=,]+,/.test(header)?'csv':'txt');
+ button.disabled=true;
+ try{
+  const result=await api('vocab-import',{text,format});
+  await loadVocabulary();
+  closeVocabularyImport();
+  toast('已导入 '+result.inserted+' 个词条，跳过 '+result.skipped+' 个重复词条');
+ }finally{button.disabled=false}
+});
+bind('vocab-lookup',async()=>{
+ const field=$('vocab-meaning'),term=$('vocab-term').value.trim();
+ if(!term)return toast('先填写单词或短语。');
+ if(busy)return toast('请等当前翻译完成。');
+ const request={...ctx(),text:term};
+ let result=await api('translate-region',{...request,cache_only:true});
+ if(!result.cached){
+  if(!ready())return toast('请先在翻译设置中配置你自己的 API Key 或离线模型。');
+  if(cfg.active!=='offline'&&!confirm('将词条发送到 '+cfg.profiles[cfg.active].base+' 查询释义。继续？'))return;
+  const button=$('vocab-lookup');
+  button.disabled=true;
+  try{result=await api('translate-region',request)}finally{button.disabled=false}
+ }
+ if(!$('vocab-edit').open||$('vocab-term').value.trim()!==term)return;
+ if(field.value.trim()&&!confirm('用查到的释义替换当前内容？'))return;
+ field.value=result.zh.slice(0,1000);
+});

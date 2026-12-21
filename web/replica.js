@@ -74,6 +74,7 @@ function hidePreview(){
  previewCard.hidden = true;
 }
 function showPreview(anchor){
+ if(busy)return;
  if(picking || !originalLayout || !anchor.isConnected || document.querySelector('dialog[open]'))return;
  const [pageNumber,blockId] = anchor.dataset.idx.split('-').map(Number);
  const block = slots[pageNumber-1]?.data?.blocks.find(b => b.id === blockId);
@@ -99,7 +100,7 @@ function previewTarget(target){
  return target instanceof Element && !target.closest('.tools') ? target.closest('[data-idx]') : null;
 }
 function schedulePreview(anchor,delay){
- if(!anchor || anchor===previewAnchor)return;
+ if(busy||!anchor||anchor===previewAnchor)return;
  clearTimeout(previewTimer);
  previewTimer=setTimeout(()=>showPreview(anchor),delay);
 }
