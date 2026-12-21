@@ -31,11 +31,15 @@ Expand-Archive -LiteralPath $pythonZip -DestinationPath $py
 @('python313.zip','.','../app') | Set-Content -LiteralPath (Join-Path $py 'python313._pth') -Encoding ascii
 # Inno Setup 6 detects UTF-8 scripts by their BOM.
 $script=Join-Path $work 'Modu.iss'
-[IO.File]::WriteAllText($script,[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Modu.iss')),[Text.UTF8Encoding]::new($true))
+$definition=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Modu.iss'))
+$version=[regex]::Match($definition,'(?m)^#define AppVersion "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+if(!$version){throw 'Installer version is missing from Modu.iss.'}
+$filename="Modu-Setup-$version-x64.exe"
+[IO.File]::WriteAllText($script,$definition,[Text.UTF8Encoding]::new($true))
 & $Compiler "/DStage=$work" "/DOutput=$work" $script
 if($LASTEXITCODE -ne 0){throw 'Installer compiler failed.'}
-$installer=Join-Path $OutputDir 'Modu-Setup-0.4.0-x64.exe'
-$payloadExe=Join-Path $work 'Modu-Setup-0.4.0-x64.exe'
+$installer=Join-Path $OutputDir $filename
+$payloadExe=Join-Path $work $filename
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 "/out:$installer" "/win32icon:$root\web\modu.ico" "/resource:$payloadExe,ModuPayload" /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'SetupLauncher.cs')
 if($LASTEXITCODE -ne 0){throw 'Installer launcher build failed.'}
