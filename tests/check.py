@@ -152,5 +152,54 @@ class Check(unittest.TestCase):
             self.assertIn("一项虚构研究", translated.get_text())
             self.assertIn("许多参与者", translated.get_text())
 
+    def test_paper_terms_must_appear_in_the_source(self):
+        response = {"choices":[{"message":{"content":json.dumps([
+            {"term":"Sampling rate","meaning":"采样率"},
+            {"term":"SAMPLING RATE","meaning":"重复"},
+            {"term":"Unrelated method","meaning":"不存在"},
+            {"term":"rate","meaning":"速率"}
+        ])}}]}
+        with patch.object(translator, 'exchange', return_value=response):
+            result = translator.Translator().paper_terms(
+                {"provider":"deepseek","model":"deepseek-flash"},
+                "The sampling rate was recorded. The model used a bitrate of 3."
+            )
+        self.assertEqual(result, [
+            {"term":"sampling rate","meaning":"采样率"},
+            {"term":"rate","meaning":"速率"},
+        ])
+
+    def test_facsimile_preserves_shading_and_rules_and_leaves_overflow(self):
+        import pymupdf as fitz
+        from typeset import build
+
+        def color(pixmap, x, y):
+            return pixmap.pixel(x, y)[:3]
+
+        with fitz.open() as source, fitz.open() as result:
+            page = source.new_page(width=240, height=180)
+            page.draw_rect((19, 20, 221, 55), fill=(.75, .85, .94), color=(0, 0, 0), width=2)
+            page.draw_line((102, 20), (102, 55), width=1)
+            page.insert_text((27, 42), 'Sample label', fontsize=11)
+            page.insert_text((110, 42), 'Existing value', fontsize=11)
+            page.insert_text((25, 95), 'Keep me', fontsize=11)
+            def block(text, zh):
+                r = page.search_for(text)[0]
+                return {"kind":"body","pt":11,"zh":zh,
+                        "boxes":[[r.x0/2.4,r.y0/1.8,r.x1/2.4,r.y1/1.8]]}
+            items = [block('Sample label', '样本标签'), block('Keep me', '过长的译文' * 150)]
+            translated = build(result, page, {"blocks":items})
+            self.assertIn('样本标签', translated.get_text())
+            self.assertNotIn('过长的译文', translated.get_text())
+            original_pixels = page.get_pixmap()
+            output_pixels = translated.get_pixmap()
+            for point in [(28, 32), (101, 48), (105, 48)]:
+                self.assertLessEqual(max(abs(x-y) for x,y in zip(
+                    color(original_pixels, *point), color(output_pixels, *point))), 12)
+            for left, top, right, bottom in [(24,81,75,98), (108,32,180,45)]:
+                original_ink = sum(max(color(original_pixels,x,y)) < 140 for x in range(left,right) for y in range(top,bottom))
+                translated_ink = sum(max(color(output_pixels,x,y)) < 140 for x in range(left,right) for y in range(top,bottom))
+                self.assertGreater(translated_ink, original_ink * .85)
+
 
 if __name__=='__main__': unittest.main()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import ctypes
 import http.client
+import json
 import os
 from pathlib import Path
 import re
@@ -216,6 +217,46 @@ class Translator:
     def __init__(self):
         self.engine=LocalEngine()
         self.lock=threading.Lock()
+
+    def paper_terms(self, profile, source, selected=""):
+        system = ("从给出的论文原文中抽取最多12个学术术语、方法名或缩写。"
+                  "每个 term 必须逐字出现在原文中，meaning 写简体中文释义。"
+                  "不要添加泛用词、参考文献编号或不存在于原文的术语。"
+                  '只返回 JSON 数组，例如 [{"term":"source wording","meaning":"中文释义"}]。')
+        if selected:
+            system += "优先选与给出的划选内容对应的术语。"
+        request = {"model": profile["model"], "stream": False, "temperature": .2,
+                   "messages": [{"role": "system", "content": system},
+                                {"role": "user", "content": json.dumps(
+                                    {"source": source, "selection": selected}, ensure_ascii=False)}]}
+        if profile["provider"] == "deepseek":
+            request["thinking"] = {"type": "disabled"}
+        data = (self.engine.chat(request) if profile["provider"] == "offline"
+                else exchange(profile, "chat/completions", request))
+        answer, _ = content(data, profile.get("key", ""))
+        answer = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer, flags=re.I)
+        try:
+            rows = json.loads(answer)
+        except ValueError as error:
+            raise ReaderError("模型没有返回可读取的术语表，请重试或切换模型。") from error
+        if not isinstance(rows, list):
+            raise ReaderError("模型没有返回术语列表。")
+        normalized = " ".join(source.split())
+        found = {}
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("term", "meaning")):
+                continue
+            term = " ".join(row["term"].split())
+            meaning = row["meaning"].strip()
+            if not 2 <= len(term) <= 160 or not 1 <= len(meaning) <= 1000:
+                continue
+            matched = re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", normalized, re.I)
+            if matched:
+                word = matched.group()
+                found.setdefault(word.casefold(), {"term": word, "meaning": meaning})
+            if len(found) == 12:
+                break
+        return list(found.values())
 
     def translate(self,profile,text,glossary="",kind="body",cancelled=lambda:False):
         text=text.strip()

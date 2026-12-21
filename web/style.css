@@ -104,3 +104,10 @@ nav>div{min-width:0;overflow-x:auto;scrollbar-width:thin}
 
 #left .box{cursor:text}
 .picking #left .box{cursor:pointer}
+
+body:not(.fixedLayout) #right .block .text{cursor:text;user-select:text}
+#paper-terms-scope{display:flex;gap:12px}
+#paper-terms-scope[hidden]{display:none}
+#paper-terms-list{list-style:none;margin:0;padding:0;max-height:42vh;overflow:auto}
+#paper-terms-list label{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+#paper-terms-list small{display:block;color:var(--dim)}

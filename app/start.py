@@ -1,4 +1,4 @@
-import re, sys, os, json, hashlib, secrets, threading, time, sqlite3, webbrowser, argparse
+import csv, io, re, sys, os, json, hashlib, secrets, threading, time, sqlite3, webbrowser, argparse
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from concurrent.futures import ThreadPoolExecutor
@@ -128,6 +128,11 @@ class Book:
         if op=='info': return self.info()
         if op=='demo': return self.open(sample,'示例 · 采样与信号重建.pdf')
         if q['doc']!=self.doc: raise ReaderError('文档已更换，请刷新。')
+        if op == 'paper-term-source':
+            n = int(q.get('page', 0))
+            info = self.page(q)
+            blocks = [b['text'] for b in info['blocks'] if b['can'] and b['text']]
+            return {"name": self.name, "page": n, "text": '\n\n'.join(blocks)[:7000]}
         if op=='words':
             n=int(q['page'])
             if not 1<=n<=self.count:
@@ -211,6 +216,35 @@ def dispatch(op,q):
     if op=='trial':
         with engine.lock:
             return engine.translate(cfg.resolve(q),'The sampling rate was increased from 4 Hz to 12 Hz.')
+    if op == 'paper-term-source':
+        return worker(book.action, op, q)
+    if op in ('paper-terms', 'export-paper-terms'):
+        info = worker(book.action, 'paper-term-source', q)
+        if op == 'paper-terms':
+            source, selected = q.get('text', ''), q.get('selected', '')
+            if not isinstance(source, str) or not isinstance(selected, str) or len(source)>7000 or len(selected)>2000:
+                raise ReaderError('请缩小术语提取的文字范围。')
+            source = source.strip() or info['text']
+            if not source:
+                raise ReaderError('这一页没有可提取的文字。')
+            with engine.lock:
+                terms = engine.paper_terms(cfg.current(), source, selected)
+            origin = (info['name'][:210] + f" · 第 {info['page']} 页")
+            return {"words": [dict(entry, source=origin) for entry in terms]}
+        words = q.get('words')
+        if not isinstance(words, list) or not 1 <= len(words) <= 240:
+            raise ReaderError('请勾选要导出的论文术语。')
+        stream = io.StringIO(newline='')
+        table = csv.writer(stream)
+        table.writerow(['term', 'meaning', 'source'])
+        for row in words:
+            if not isinstance(row, dict) or any(not isinstance(row.get(k), str) or len(row[k])>limit
+                                                for k, limit in [('term',160),('meaning',1000),('source',240)]):
+                raise ReaderError('术语格式不正确。')
+            # Prevent spreadsheet formula execution in exported fields.
+            table.writerow([("'" + row[k]) if row[k].lstrip().startswith(('=', '+', '-', '@')) else row[k]
+                            for k in ('term', 'meaning', 'source')])
+        return export_file(stream.getvalue().encode('utf-8-sig'), Path(info['name']).stem+'-论文术语', 'csv')
     if op=='translate-region':
         raw=q.get("text")
         if not isinstance(raw,str) or not raw.strip() or len(raw)>12000:

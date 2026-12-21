@@ -283,7 +283,7 @@ function block(b){
  }
  d.onclick=()=>{if(!getSelection().toString())select(slots[b.n-1],b.id,'right')};
  d.onkeydown=e=>{if(e.target===d&&e.key==='Enter')select(slots[b.n-1],b.id,'right')};
- d.ondblclick=e=>{if(!e.target.closest('button')&&b.text&&b.kind!=='formula')edit(b)};
+ d.ondblclick=e=>{if(originalLayout&&!e.target.closest('button')&&b.text&&b.kind!=='formula')edit(b)};
  return d;
 }
 async function copy(t){await navigator.clipboard.writeText(t);toast('已复制')}
@@ -338,7 +338,7 @@ let rangeStart = null;
 function showPicked(){
  document.body.classList.toggle('picking',picking);
  $('pick').setAttribute('aria-pressed',String(picking));
- $('pick').textContent=picking?'退出选段':'选段';
+ $('pick').textContent=picking?'退出整段多选':'整段多选';
  $('translatePicked').hidden=!picking;
  $('translatePicked').disabled=busy||!picked.size;
  $('translatePicked').textContent='翻译所选'+(picked.size?'（'+picked.size+'）':'');
@@ -367,7 +367,7 @@ function pickParagraph(event,node){
 }
 for(const pane of [$('left'),$('right')]){
  const handle=event=>{
-  if(!picking||event.target.closest('.tools'))return;
+  if(!picking||event.target.closest('.tools')||(pane===R&&!originalLayout&&getSelection()?.toString().trim()))return;
   const node=event.target.closest('[data-idx]');
   if(!node)return;
   event.preventDefault();event.stopImmediatePropagation();
@@ -391,7 +391,7 @@ bind('pick',()=>{
  if(picking){stopPicking();return}
  picking=true;
  document.querySelectorAll('.active[data-idx]').forEach(n=>n.classList.remove('active'));
- showPicked();status('逐段点击多选，同一页按住 Shift 连选。')
+ showPicked();status('点击段落多选，Shift 连选。拖动可以直接划选词句。')
 });
 bind('translatePicked',()=>translate('picked'));
 

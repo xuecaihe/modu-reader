@@ -1,8 +1,8 @@
-let region = null, gesture = null, suppressRegionClick = false;
+let region = null, nativeSelection = null, gesture = null, suppressRegionClick = false;
 const regionMenu=$('region-menu'), rangePanel=$('range-result');
 function clearRegion(){
  if(region){region.layer.remove();region=null}
- gesture=null;regionMenu.hidden=true;
+ nativeSelection=null;gesture=null;regionMenu.hidden=true;
 }
 async function sourceWords(s){
  if(s.regionWords)return s.regionWords;
@@ -86,9 +86,12 @@ function showRegion(g,e){
  }
  if(region?.s!==s){if(region)region.layer.remove(); const layer=el('div','region-layer');s.l.append(layer);region={s,layer}}
  Object.assign(region,{words,indices});
- drawRegion();hidePreview();
+ nativeSelection=null;drawRegion();hidePreview();
 }
 function openRegionMenu(x,y){
+ $('region-paragraph').hidden=!!nativeSelection;
+ $('translate-region').hidden=!!nativeSelection?.translated;
+ $('read-region-source').textContent=nativeSelection?.translated?'看对应原段':'看原文';
  regionMenu.hidden=false;
  const margin=12,{offsetWidth:width,offsetHeight:height}=regionMenu;
  regionMenu.style.left=Math.max(margin,Math.min(x,innerWidth-width-margin))+'px';
@@ -99,7 +102,13 @@ function viewSource(text){
  show('source-result');
 }
 bind('copy-source',()=>copy($('source-output').textContent));
-bind('read-region-source',()=>{if(region)viewSource(selectionText(region))});
+function selectedRegion(){
+ if(nativeSelection)return nativeSelection;
+ if(!region)return null;
+ const text=selectionText(region);
+ return {text,source:text,page:region.s.n,translated:false};
+}
+bind('read-region-source',()=>{const selected=selectedRegion();if(selected)viewSource(selected.source)});
 bind('region-paragraph',()=>{
  if(!region)return;
  const ids=new Set(region.indices.map(i=>region.words[i].paragraph));
@@ -119,7 +128,7 @@ function resetGesture(){
  regionMenu.hidden=true;
 }
 $('left').addEventListener('pointerdown',e=>{
- if(e.button!==0 || e.pointerType!=='mouse' || picking)return;
+ if(e.button!==0 || e.pointerType!=='mouse')return;
  const sheet=e.target.closest('.sheet'),s=slots[Number(sheet?.dataset.n)-1];
  if(!s?.data)return;
  const edge=e.target.closest('.region-handle')?.dataset.edge;
@@ -133,21 +142,20 @@ window.addEventListener('pointermove',e=>{
  const g=gesture;
  if(!g||g.pointer!==e.pointerId||(!g.edge&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<6))return;
  g.dragged=true;
- if(g.words?.length)showRegion(g,e);
+ if(g.words?.length&&g.startWord>=0){if(picking)stopPicking();showRegion(g,e)}
 });
 window.addEventListener('pointerup',async e=>{
  const g=gesture;if(!g||g.pointer!==e.pointerId)return;
  gesture=null;
  if(!g.dragged){if(!g.edge)clearRegion();else openRegionMenu(e.clientX,e.clientY);return}
  suppressRegionClick=true;setTimeout(()=>suppressRegionClick=false,0);
- try{await g.pending;if(g.error)throw g.error;if(g.s===slots[g.s.n-1]&&g.startWord>=0){showRegion(g,e);openRegionMenu(e.clientX,e.clientY)}}catch(error){toast(error.message)}
+ try{await g.pending;if(g.error)throw g.error;if(g.s===slots[g.s.n-1]&&g.startWord>=0){if(picking)stopPicking();showRegion(g,e);openRegionMenu(e.clientX,e.clientY)}}catch(error){toast(error.message)}
 });
 window.addEventListener('pointercancel',()=>gesture=null);
 $('left').addEventListener('click',e=>{
  if(suppressRegionClick){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 async function chooseWord(e){
- if(picking)return;
  const node=e.target.closest('.sheet'),s=slots[Number(node?.dataset.n)-1];
  if(!s?.data)return;
  e.preventDefault();
@@ -156,6 +164,7 @@ async function chooseWord(e){
   if(s!==slots[s.n-1]||!words.length)return;
   const index=nearText(s,words,relativePoint(s,e));
   if(index<0){clearRegion();return}
+  if(picking)stopPicking();
   if(region?.s!==s||!region.indices.includes(index))showRegion({s,words,startWord:index},e);
   openRegionMenu(e.clientX,e.clientY)
  }catch(error){toast(error.message)}
@@ -164,11 +173,11 @@ $('left').addEventListener('contextmenu',chooseWord);
 $('left').addEventListener('dblclick',chooseWord);
 bind('clear-region',clearRegion);
 bind('translate-region',async()=>{
- if(!region||busy)return;
- const {s}=region;
- const text=selectionText(region);
+ const selected=selectedRegion();
+ if(!selected||selected.translated||busy)return;
+ const {text,page:pageNumber}=selected;
  if(!text.trim())return;
- const request={...ctx(s.n),text};
+ const request={...ctx(pageNumber),text};
  $('translate-region').disabled=true;
  let locked=false;
  try{
@@ -183,10 +192,54 @@ bind('translate-region',async()=>{
    status('正在翻译选区…');
    result=await api('translate-region',request);
   }
-  const origin=book.name+' · 第 '+s.n+' 页';
+  const origin=book.name+' · 第 '+pageNumber+' 页';
   $('region-origin').textContent=origin;$('region-source').textContent=text;$('region-output').textContent=result.zh;
   show('range-result')
  }finally{$('translate-region').disabled=false;if(locked)lock(false)}
 });
 bind('copy-region',()=>copy($('region-output').textContent));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!rangePanel.open)clearRegion()});
+
+function selectRightText(){
+ if(originalLayout)return;
+ const selection=getSelection();
+ if(!selection||selection.isCollapsed||!selection.rangeCount||!R.contains(selection.anchorNode)||!R.contains(selection.focusNode))return;
+ const range=selection.getRangeAt(0);
+ const hits=[];
+ for(const span of R.querySelectorAll('.block .text')){
+  if(!range.intersectsNode(span))continue;
+  const part=document.createRange();
+  part.selectNodeContents(span);
+  if(span.contains(range.startContainer))part.setStart(range.startContainer,range.startOffset);
+  if(span.contains(range.endContainer))part.setEnd(range.endContainer,range.endOffset);
+  const text=part.toString().trim();
+  if(!text)continue;
+  const [n,id]=span.closest('[data-idx]').dataset.idx.split('-').map(Number);
+  const block=slots[n-1]?.data?.blocks.find(entry=>entry.id===id);
+  if(block)hits.push({n,block,text});
+ }
+ if(!hits.length)return;
+ if(picking)stopPicking();
+ clearRegion();
+ active=-1;
+ document.querySelectorAll('.active[data-idx]').forEach(node=>node.classList.remove('active'));
+ nativeSelection={
+  text:hits.map(hit=>hit.text).join('\n\n'),
+  source:hits.map(({block,text})=>block.zh?block.text:text).join('\n\n'),
+  page:hits[0].n, endPage:hits.at(-1).n, translated:hits.some(hit=>!!hit.block.zh),
+ };
+ hidePreview();
+ const rect=range.getBoundingClientRect();
+ openRegionMenu(rect.left,Math.min(innerHeight-100,rect.bottom));
+}
+R.addEventListener('pointerup',()=>requestAnimationFrame(selectRightText));
+R.addEventListener('keyup',event=>{if(event.shiftKey||event.key==='Shift')selectRightText()});
+R.addEventListener('contextmenu',event=>{
+ if(originalLayout||!getSelection()?.toString().trim())return;
+ event.preventDefault();
+ selectRightText();
+});
+regionMenu.addEventListener('pointerdown',event=>{if(event.target.closest('button'))event.preventDefault()});
+document.addEventListener('pointerdown',event=>{
+ if(nativeSelection&&!regionMenu.contains(event.target)&&!event.target.closest('dialog'))clearRegion();
+});
